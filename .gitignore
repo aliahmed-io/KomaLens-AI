@@ -1,0 +1,15 @@
+# Python
+engine/.venv/
+engine/.cache/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node & Vite
+extension/node_modules/
+extension/dist/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

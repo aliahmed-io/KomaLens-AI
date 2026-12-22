@@ -172,3 +172,15 @@ def test_translator_strips_verbose_mymemory_dictionary_gloss() -> None:
     assert "/" not in cleaned
     assert len(cleaned) <= 20
 
+
+def test_ocr_cleaner_and_stammer_normalization() -> None:
+    from app.pipeline.ocr import MangaOcrEngine
+
+    assert MangaOcrEngine._clean_ocr_text("「先生") == "先生"
+    assert MangaOcrEngine._clean_ocr_text("「執事とお嬢様」") == "「執事とお嬢様」"
+    assert ContextTranslator._normalize_ja_stammer("さ さっきのお節介焼き…!!") == "さっきのお節介焼き…!!"
+    assert ContextTranslator._lookup_short_interjection("——わあ！", "en") == "Whoa!"
+    assert ContextTranslator._lookup_short_interjection("ワ", "en") == "Wa-"
+    assert ContextTranslator._lookup_short_interjection("つづく", "en") == "To be continued"
+
+

@@ -103,24 +103,27 @@ class KomaLensPipeline:
 
         img_h, img_w = image_bgr.shape[:2]
 
-        # Stage 1: Speech-bubble & free-text detection + authentic manga RTL reading order
+        # Stage 1: Dual-box detection (tight text_bbox + enclosing bubble_bbox) + RTL manga reading order
         t0 = time.perf_counter()
         detection = self.detector.detect(image_bgr)
-        kind_by_box = {id(box): detection.kind_for(i) for i, box in enumerate(detection.boxes)}
-        ordered_boxes = sort_manga_reading_order(detection.boxes)
-        ordered_kinds = [kind_by_box.get(id(b), "bubble") for b in ordered_boxes]
+        region_by_box = {id(r.layout_bbox): r for r in detection.regions}
+        ordered_layout_boxes = sort_manga_reading_order([r.layout_bbox for r in detection.regions])
+        ordered_regions = [region_by_box[id(b)] for b in ordered_layout_boxes]
+        ordered_ocr_boxes = [r.text_bbox for r in ordered_regions]
         detect_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-        # Stage 2: Japanese Manga OCR
+        # Stage 2: Japanese Manga OCR on TIGHT text_bbox crops (zero bleed from joined bubbles!)
         t1 = time.perf_counter()
         ocr_outputs, ocr_used = self.ocr_engine.recognize_bubbles(
-            image_bgr, ordered_boxes, page_hint=page_hint
+            image_bgr, ordered_ocr_boxes, page_hint=page_hint
         )
         ocr_ms = round((time.perf_counter() - t1) * 1000.0, 2)
 
-        # Stage 3: Color-aware OpenCV bubble text inpainting
+        # Stage 3: Dual-box CIE Lab color-aware inpainting
         t2 = time.perf_counter()
-        inpaint_res = self.inpainter.clean_page(image_bgr, ordered_boxes, kinds=ordered_kinds)
+        inpaint_res = self.inpainter.clean_page(
+            image_bgr, ordered_layout_boxes, regions=ordered_regions
+        )
         inpaint_ms = round((time.perf_counter() - t2) * 1000.0, 2)
 
         # Stage 4: Context-aware full-page translation
@@ -133,8 +136,8 @@ class KomaLensPipeline:
 
         direction = "rtl" if target_lang == "ar" else "ltr"
         bubbles: list[BubbleResult] = []
-        for idx, (box, kind, ocr_out, tr_out, fill_hex) in enumerate(
-            zip(ordered_boxes, ordered_kinds, ocr_outputs, translated_lines, inpaint_res.bubble_fills),
+        for idx, (region, ocr_out, tr_out, fill_hex) in enumerate(
+            zip(ordered_regions, ocr_outputs, translated_lines, inpaint_res.bubble_fills),
             start=1,
         ):
             text_hex = (
@@ -146,8 +149,8 @@ class KomaLensPipeline:
                 BubbleResult(
                     id=f"b-{idx:02d}",
                     reading_order=idx,
-                    kind=kind,
-                    bbox=box,
+                    kind=region.kind,
+                    bbox=region.layout_bbox,
                     original_ja=ocr_out.text,
                     translated_text=tr_out.translated_text,
                     literal_note=tr_out.literal_note,

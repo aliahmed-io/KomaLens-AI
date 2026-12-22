@@ -8,7 +8,10 @@ import {
   type DragEvent,
 } from "react";
 import {
+  Check,
   CheckCircle2,
+  Copy,
+  Download,
   Eye,
   Languages,
   Layers,
@@ -27,6 +30,10 @@ import {
   fetchEngineHealth,
   translatePageBlob,
 } from "../lib/apiClient";
+import {
+  copyTranslatedPageToClipboard,
+  downloadTranslatedPage,
+} from "../lib/exportCanvas";
 import type {
   BubbleResult,
   HealthResponse,
@@ -96,6 +103,7 @@ export function DemoReaderApp() {
   const [peekBubble, setPeekBubble] = useState<BubbleResult | null>(null);
   const [scanKeys, setScanKeys] = useState<Record<string, number>>({});
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
+  const [exportStatus, setExportStatus] = useState<"idle" | "saving" | "copying" | "copied">("idle");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activePage = useMemo(
@@ -111,6 +119,46 @@ export function DemoReaderApp() {
   const activeTranslation = activePage
     ? translations[cacheKey(activePage.id, targetLang)] ?? null
     : null;
+
+  const handleSaveOutput = useCallback(async () => {
+    setErrorMessage(null);
+    setExportStatus("saving");
+    try {
+      if (readerLayout === "scroll") {
+        const translatedPages = pages
+          .map((p) => ({ page: p, tr: translations[cacheKey(p.id, targetLang)] }))
+          .filter((item): item is { page: QueuePage; tr: TranslatePageResponse } => Boolean(item.tr));
+        if (translatedPages.length === 0) return;
+        for (const item of translatedPages) {
+          await downloadTranslatedPage(item.tr, targetLang, item.page.titleEn);
+        }
+      } else if (activePage && activeTranslation) {
+        await downloadTranslatedPage(activeTranslation, targetLang, activePage.titleEn);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to save translated PNG.");
+    } finally {
+      setExportStatus("idle");
+    }
+  }, [activePage, activeTranslation, cacheKey, pages, readerLayout, targetLang, translations]);
+
+  const handleCopyOutput = useCallback(async () => {
+    if (!activeTranslation) return;
+    setErrorMessage(null);
+    setExportStatus("copying");
+    try {
+      await copyTranslatedPageToClipboard(activeTranslation, targetLang);
+      setExportStatus("copied");
+      window.setTimeout(() => setExportStatus("idle"), 1800);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? `${err.message} — Use Save PNG instead.`
+          : "Clipboard copy unavailable — use Save PNG instead.",
+      );
+      setExportStatus("idle");
+    }
+  }, [activeTranslation, targetLang]);
 
   // Poll local FastAPI engine health once on mount
   useEffect(() => {
@@ -560,19 +608,61 @@ export function DemoReaderApp() {
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={() => setInspectorOpen((open) => !open)}
-                aria-expanded={inspectorOpen}
-                className="inline-flex cursor-pointer items-center gap-1.5 border border-[#141413]/20 bg-[#FDFBF7] px-2.5 py-1.5 text-xs font-medium text-[#141413] hover:border-[#141413]"
-              >
-                {inspectorOpen ? (
-                  <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>Inspector</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeTranslation ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={exportStatus === "copying"}
+                      onClick={() => void handleCopyOutput()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 border border-[#141413]/20 bg-[#FDFBF7] px-2.5 py-1.5 text-xs font-medium text-[#141413] transition-colors hover:border-[#141413] disabled:opacity-60"
+                    >
+                      {exportStatus === "copied" ? (
+                        <Check className="h-3.5 w-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {exportStatus === "copied"
+                          ? "Copied"
+                          : exportStatus === "copying"
+                            ? "Copying..."
+                            : "Copy"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportStatus === "saving"}
+                      onClick={() => void handleSaveOutput()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 border border-[#141413] bg-[#141413] px-2.5 py-1.5 text-xs font-medium text-[#F8F5EE] transition-colors hover:bg-[#2a2a28] disabled:opacity-60"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {exportStatus === "saving"
+                          ? "Saving..."
+                          : readerLayout === "scroll"
+                            ? "Save All PNG"
+                            : "Save PNG"}
+                      </span>
+                    </button>
+                  </>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpen((open) => !open)}
+                  aria-expanded={inspectorOpen}
+                  className="inline-flex cursor-pointer items-center gap-1.5 border border-[#141413]/20 bg-[#FDFBF7] px-2.5 py-1.5 text-xs font-medium text-[#141413] hover:border-[#141413]"
+                >
+                  {inspectorOpen ? (
+                    <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>Inspector</span>
+                </button>
+              </div>
             </div>
 
             {errorMessage ? (

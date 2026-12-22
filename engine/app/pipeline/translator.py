@@ -133,13 +133,24 @@ class ContextTranslator:
 
     @staticmethod
     def _lookup_short_interjection(ja_text: str, target_lang: TargetLanguage) -> str | None:
-        key = re.sub(r"[\s。、！？!?…．.ー〜～]", "", ja_text)
+        key = re.sub(r"[\s。、！？!?…．.ー〜～—―\-「」『』]", "", ja_text)
         mapping: dict[str, dict[TargetLanguage, str]] = {
             "うんうん": {"en": "Mm-hmm!", "ar": "أجل!", "fr": "Mm-hmm!", "es": "¡Ajá!"},
             "うん": {"en": "Yeah", "ar": "أجل", "fr": "Ouais", "es": "Sí"},
             "え": {"en": "Huh?", "ar": "هاه؟", "fr": "Hein?", "es": "¿Eh?"},
             "えっ": {"en": "Huh?!", "ar": "ماذا؟!", "fr": "Hein?!", "es": "¿¡Eh?!"},
             "あっ": {"en": "Ah!", "ar": "آه!", "fr": "Ah!", "es": "¡Ah!"},
+            "あれ": {"en": "Huh?", "ar": "أوه؟", "fr": "Hein ?", "es": "¿Eh?"},
+            "わあ": {"en": "Whoa!", "ar": "واو!", "fr": "Waouh !", "es": "¡Guau!"},
+            "わぁ": {"en": "Whoa!", "ar": "واو!", "fr": "Waouh !", "es": "¡Guau!"},
+            "ひぇ": {"en": "Eek!", "ar": "إيك!", "fr": "Hii !", "es": "¡Ay!"},
+            "ひえ": {"en": "Eek!", "ar": "إيك!", "fr": "Hii !", "es": "¡Ay!"},
+            "ア": {"en": "Ah...", "ar": "آه...", "fr": "Ah...", "es": "Ah..."},
+            "ワ": {"en": "Wa-", "ar": "وا...", "fr": "Wa-", "es": "Wa-"},
+            "どッ": {"en": "Wh-", "ar": "تـ...", "fr": "M-", "es": "¡Ah-!"},
+            "ドモ": {"en": "Th-thanks...", "ar": "شـ-شكراً...", "fr": "M-merci...", "es": "G-gracias..."},
+            "先生": {"en": "Teacher", "ar": "المعلّم", "fr": "Prof", "es": "Profe"},
+            "つづく": {"en": "To be continued", "ar": "يتبع...", "fr": "À suivre", "es": "Continuará"},
             "よしよし": {"en": "There, there", "ar": "لا بأس، لا بأس", "fr": "Là, là", "es": "Ya, ya"},
             "ふふっ": {"en": "Heh", "ar": "ههه", "fr": "Hé hé", "es": "Jeje"},
             "ふふ": {"en": "Heh", "ar": "ههه", "fr": "Hé hé", "es": "Jeje"},
@@ -151,11 +162,21 @@ class ContextTranslator:
         entry = mapping.get(key)
         return entry[target_lang] if entry else None
 
+    @staticmethod
+    def _normalize_ja_stammer(ja_text: str) -> str:
+        """Remove leading Japanese single-kana stutter (e.g. 'さ さっきの' -> 'さっきの')
+        so machine translators don't misread 'さ' as 'Now' (さあ)."""
+        t = re.sub(r"^[—―\-ー〜]+\s*", "", ja_text.strip())
+        # Pattern: single kana followed by space/ellipsis then the same kana starting the next word
+        t = re.sub(r"^([ぁ-んァ-ヶ])[\s、…・]+\1", r"\1", t)
+        return t
+
     def _try_gtx_batch(
         self, cleaned_lines: list[str], target_lang: TargetLanguage
     ) -> list[TranslatedLine] | None:
         try:
-            joined = "\n".join(cleaned_lines)
+            normalized = [self._normalize_ja_stammer(ln) for ln in cleaned_lines]
+            joined = "\n".join(normalized)
             with httpx.Client(timeout=8.0) as client:
                 resp = client.get(
                     "https://translate.googleapis.com/translate_a/single",
@@ -215,9 +236,10 @@ class ContextTranslator:
                             )
                         )
                         continue
+                    query_ja = self._normalize_ja_stammer(orig)
                     resp = client.get(
                         "https://api.mymemory.translated.net/get",
-                        params={"q": orig, "langpair": f"ja|{target_lang}"},
+                        params={"q": query_ja, "langpair": f"ja|{target_lang}"},
                     )
                     if resp.status_code != 200:
                         return None

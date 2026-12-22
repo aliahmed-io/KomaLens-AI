@@ -18,12 +18,37 @@ interface ClearOverlaysCommand {
 type ContentCommand = TranslatePageCommand | ClearOverlaysCommand;
 
 const OVERLAY_ATTR = "data-komalens-overlay";
+const PEEK_ID = "komalens-fixed-peek-bar";
+
+function ensurePeekBar(): HTMLDivElement {
+  const existing = document.getElementById(PEEK_ID) as HTMLDivElement | null;
+  if (existing) return existing;
+  const bar = document.createElement("div");
+  bar.id = PEEK_ID;
+  bar.style.position = "fixed";
+  bar.style.bottom = "16px";
+  bar.style.left = "50%";
+  bar.style.transform = "translateX(-50%)";
+  bar.style.zIndex = "2147483647";
+  bar.style.maxWidth = "min(680px, calc(100vw - 32px))";
+  bar.style.padding = "8px 14px";
+  bar.style.background = "rgba(253, 251, 247, 0.98)";
+  bar.style.color = "#141413";
+  bar.style.border = "1px solid rgba(20, 20, 19, 0.30)";
+  bar.style.boxShadow = "0 12px 36px rgba(20, 20, 19, 0.24)";
+  bar.style.fontFamily = "system-ui, -apple-system, sans-serif";
+  bar.style.fontSize = "12px";
+  bar.style.pointerEvents = "none";
+  bar.style.display = "none";
+  document.body.appendChild(bar);
+  return bar;
+}
 
 function findMangaImages(): HTMLImageElement[] {
   const imgs = Array.from(document.querySelectorAll("img"));
   return imgs.filter((img) => {
     const rect = img.getBoundingClientRect();
-    const visible = rect.width >= 280 && rect.height >= 360;
+    const visible = rect.width >= 260 && rect.height >= 340;
     const hasSrc = Boolean(img.currentSrc || img.src);
     return visible && hasSrc && !img.hasAttribute(OVERLAY_ATTR);
   });
@@ -31,6 +56,8 @@ function findMangaImages(): HTMLImageElement[] {
 
 function clearAllOverlays(): void {
   document.querySelectorAll(`[${OVERLAY_ATTR}]`).forEach((el) => el.remove());
+  const peek = document.getElementById(PEEK_ID);
+  if (peek) peek.style.display = "none";
 }
 
 function mountOverlayOnImage(
@@ -46,7 +73,6 @@ function mountOverlayOnImage(
     parent.style.position = "relative";
   }
 
-  // Remove any previous overlay for this image
   parent.querySelectorAll(`[${OVERLAY_ATTR}="${img.src}"]`).forEach((el) => el.remove());
 
   const host = document.createElement("div");
@@ -59,7 +85,6 @@ function mountOverlayOnImage(
   host.style.pointerEvents = "none";
   host.style.zIndex = "99999";
 
-  // Cleaned inpainted image layer
   const cleanedImg = document.createElement("img");
   cleanedImg.src = result.cleaned_image_data_url;
   cleanedImg.alt = "KomaLens translated manga layer";
@@ -68,22 +93,7 @@ function mountOverlayOnImage(
   cleanedImg.style.display = "block";
   host.appendChild(cleanedImg);
 
-  // Floating hover-to-peek tooltip
-  const tooltip = document.createElement("div");
-  tooltip.style.position = "absolute";
-  tooltip.style.bottom = "12px";
-  tooltip.style.left = "12px";
-  tooltip.style.right = "12px";
-  tooltip.style.padding = "8px 12px";
-  tooltip.style.background = "#FDFBF7";
-  tooltip.style.color = "#141413";
-  tooltip.style.border = "1px solid rgba(20,20,19,0.28)";
-  tooltip.style.fontFamily = "system-ui, sans-serif";
-  tooltip.style.fontSize = "12px";
-  tooltip.style.display = "none";
-  tooltip.style.pointerEvents = "none";
-  host.appendChild(tooltip);
-
+  const peekBar = ensurePeekBar();
   const scaleX = img.clientWidth / result.image_width;
   const scaleY = img.clientHeight / result.image_height;
 
@@ -107,7 +117,7 @@ function mountOverlayOnImage(
     slot.style.textAlign = "center";
     slot.style.pointerEvents = "auto";
     slot.style.cursor = "help";
-    slot.style.color = "#141413";
+    slot.style.color = bubble.text_color_hex ?? "#141413";
     slot.style.fontWeight = "700";
     slot.style.fontSize = `${plan.fontSizePx}px`;
     slot.style.lineHeight = String(plan.lineHeight);
@@ -115,15 +125,19 @@ function mountOverlayOnImage(
       ? '"Cairo", "Tajawal", Tahoma, sans-serif'
       : '"Comic Neue", "Trebuchet MS", sans-serif';
     slot.style.textTransform = plan.isArabic ? "none" : "uppercase";
+    if (bubble.kind === "text_free") {
+      slot.style.textShadow =
+        "-2px -2px 0 #FDFBF7, 2px -2px 0 #FDFBF7, -2px 2px 0 #FDFBF7, 2px 2px 0 #FDFBF7, 0 0 6px #FDFBF7";
+    }
     slot.dir = plan.direction;
     slot.innerText = plan.lines.join("\n");
 
     const showPeek = () => {
-      tooltip.style.display = "block";
-      tooltip.textContent = `#${bubble.reading_order} ${bubble.original_ja}  ·  OCR ${Math.round(bubble.ocr_confidence * 100)}%${bubble.literal_note ? `  —  ${bubble.literal_note}` : ""}`;
+      peekBar.style.display = "block";
+      peekBar.textContent = `#${bubble.reading_order} ${bubble.original_ja}  ·  OCR ${Math.round(bubble.ocr_confidence * 100)}%${bubble.literal_note ? `  —  ${bubble.literal_note}` : ""}`;
     };
     const hidePeek = () => {
-      tooltip.style.display = "none";
+      peekBar.style.display = "none";
     };
 
     slot.addEventListener("mouseenter", showPeek);

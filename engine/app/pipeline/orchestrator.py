@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Sequence
 
@@ -21,6 +22,13 @@ from app.schemas import (
     TranslatePageResponse,
     TranslatorBackend,
 )
+
+_JAPANESE_CHAR_RE = re.compile(r"[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3400-\u4DBF]")
+
+
+def _contains_japanese(text: str) -> bool:
+    """Return True if text contains at least one Japanese hiragana, katakana, or kanji character."""
+    return bool(_JAPANESE_CHAR_RE.search(text))
 
 
 def sort_manga_reading_order(
@@ -114,9 +122,19 @@ class KomaLensPipeline:
 
         # Stage 2: Japanese Manga OCR on TIGHT text_bbox crops (zero bleed from joined bubbles!)
         t1 = time.perf_counter()
-        ocr_outputs, ocr_used = self.ocr_engine.recognize_bubbles(
+        raw_ocr_outputs, ocr_used = self.ocr_engine.recognize_bubbles(
             image_bgr, ordered_ocr_boxes, page_hint=page_hint
         )
+        # Filter out pure ASCII / already-English regions (e.g. "HAPPY" in manga panels)
+        # so we never overwrite English art text with OCR hallucinations like "HARPY"!
+        filtered_regions = []
+        ocr_outputs = []
+        for region, ocr_out in zip(ordered_regions, raw_ocr_outputs):
+            if _contains_japanese(ocr_out.text):
+                filtered_regions.append(region)
+                ocr_outputs.append(ocr_out)
+        ordered_regions = filtered_regions
+        ordered_layout_boxes = [r.layout_bbox for r in ordered_regions]
         ocr_ms = round((time.perf_counter() - t1) * 1000.0, 2)
 
         # Stage 3: Dual-box CIE Lab color-aware inpainting

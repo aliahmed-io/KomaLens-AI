@@ -28,12 +28,10 @@ export default defineConfig({
         popup: resolve(__dirname, "src/popup/index.html"),
         demo: resolve(__dirname, "src/demo/index.html"),
         background: resolve(__dirname, "src/background/serviceWorker.ts"),
-        content: resolve(__dirname, "src/content/contentScript.ts"),
       },
       output: {
         entryFileNames: (chunk) => {
           if (chunk.name === "background") return "background.js";
-          if (chunk.name === "content") return "content.js";
           return "assets/[name]-[hash].js";
         },
         chunkFileNames: "assets/[name]-[hash].js",

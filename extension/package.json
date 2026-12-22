@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173 --open /src/demo/index.html",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --config vite.config.content.ts",
     "preview": "vite preview --port 4173 --host 127.0.0.1",
     "lint": "eslint src tests --max-warnings 0",
     "test": "vitest run",

@@ -1,21 +1,22 @@
-"""Stage 1: Speech-bubble & text-box detection.
+"""Stage 1: Dual-box speech-bubble & free-text detector.
 
-Uses Hugging Face `ogkalu/comic-text-and-bubble-detector` (RT-DETR-v2) with its
-3 real class labels:
-  - 0: `bubble`       (dialogue/thought speech bubble container)
-  - 1: `text_bubble`  (text block inside a speech bubble)
-  - 2: `text_free`    (floating SFX / narration / handwritten text outside bubbles)
-
-Inspired by `ogkalu2/comic-translate` and `zyddnys/manga-image-translator`:
-- `text_bubble` boxes are matched to their enclosing `bubble` box.
-- `text_free` regions are kept separate so the inpainter uses tight stroke-only
-  Telea inpainting and the renderer applies a crisp comic white halo outline.
+Directly inspired by `ogkalu2/comic-translate` (`rtdetr_v2.py` + `detection/base.py`):
+- Uses Hugging Face `ogkalu/comic-text-and-bubble-detector` (RT-DETR-v2):
+    - Class 0: `bubble`       (speech/thought bubble container)
+    - Class 1: `text_bubble`  (tight text box inside a bubble)
+    - Class 2: `text_free`    (floating SFX / narration / colored text outside bubbles)
+- Treats `text_boxes` as primary units and pairs each `text_box` with its enclosing
+  `bubble_box`, keeping separate `ocr_bbox` (tight text crop) and `layout_bbox`
+  (rendering safe area). This eliminates:
+    * Duplicate OCR text in joined double-bubbles
+    * Stray frame-border quote artifacts (`「先生`)
+    * Edge-eroded leftover kanji (`一今`, `桜`, `た`)
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import cv2
@@ -25,21 +26,31 @@ from app.schemas import BoundingBox, BubbleKind
 
 
 @dataclass(frozen=True)
+class DetectedRegion:
+    """Paired tight text box + enclosing bubble container (if any)."""
+
+    text_bbox: BoundingBox
+    bubble_bbox: BoundingBox | None
+    layout_bbox: BoundingBox
+    kind: BubbleKind
+
+
+@dataclass(frozen=True)
 class DetectionResult:
-    """Detected bounding boxes, their region kind, and active detector name."""
+    """Detected regions plus active detector name."""
 
     boxes: list[BoundingBox]
     detector_name: str
-    kinds: list[BubbleKind] = field(default_factory=list)
+    regions: list[DetectedRegion]
 
     def kind_for(self, index: int) -> BubbleKind:
-        if index < len(self.kinds):
-            return self.kinds[index]
+        if index < len(self.regions):
+            return self.regions[index].kind
         return "bubble"
 
 
 class BubbleDetector:
-    """Detects manga speech bubbles and free-floating text with HF RT-DETR + OpenCV fallback."""
+    """Dual-box detector pairing tight text boxes with enclosing bubbles."""
 
     HF_MODEL_ID = "ogkalu/comic-text-and-bubble-detector"
 
@@ -75,23 +86,32 @@ class BubbleDetector:
         return "opencv:adaptive-bubble-v2"
 
     def detect(self, image_bgr: np.ndarray) -> DetectionResult:
-        """Detect speech bubbles and free-floating text in a BGR image."""
+        """Detect paired text/bubble regions in a BGR image."""
         if self._try_load_hf():
-            hf_boxes, hf_kinds = self._detect_hf(image_bgr)
-            if hf_boxes:
+            regions = self._detect_hf(image_bgr)
+            if regions:
                 return DetectionResult(
-                    boxes=hf_boxes,
+                    boxes=[r.layout_bbox for r in regions],
                     detector_name=self.active_name,
-                    kinds=hf_kinds,
+                    regions=regions,
                 )
         cv_boxes = self._detect_opencv(image_bgr)
+        regions = [
+            DetectedRegion(
+                text_bbox=b,
+                bubble_bbox=b,
+                layout_bbox=b,
+                kind="bubble",
+            )
+            for b in cv_boxes
+        ]
         return DetectionResult(
             boxes=cv_boxes,
             detector_name="opencv:adaptive-bubble-v2",
-            kinds=["bubble"] * len(cv_boxes),
+            regions=regions,
         )
 
-    def _detect_hf(self, image_bgr: np.ndarray) -> tuple[list[BoundingBox], list[BubbleKind]]:
+    def _detect_hf(self, image_bgr: np.ndarray) -> list[DetectedRegion]:
         import torch  # type: ignore
         from PIL import Image
 
@@ -104,7 +124,7 @@ class BubbleDetector:
         h, w = image_bgr.shape[:2]
         target_sizes = torch.tensor([[h, w]])
         results = self._hf_processor.post_process_object_detection(
-            outputs, threshold=0.45, target_sizes=target_sizes
+            outputs, threshold=0.35, target_sizes=target_sizes
         )[0]
 
         id2label = getattr(self._hf_model.config, "id2label", {})
@@ -117,7 +137,7 @@ class BubbleDetector:
             x1, y1 = max(0, x1), max(0, y1)
             x2, y2 = min(w, x2), min(h, y2)
             bw, bh = x2 - x1, y2 - y1
-            if bw < 28 or bh < 28:
+            if bw < 16 or bh < 16:
                 continue
 
             label_name = str(id2label.get(int(label_id.item()), "")).lower()
@@ -125,33 +145,140 @@ class BubbleDetector:
             bbox = BoundingBox(x=x1, y=y1, width=bw, height=bh)
 
             if label_name == "bubble":
-                if conf >= 0.48:
+                if conf >= 0.42 and bw >= 24 and bh >= 24:
                     bubble_boxes.append(bbox)
             elif label_name == "text_bubble":
-                if conf >= 0.48:
+                if conf >= 0.40 and bw >= 16 and bh >= 16:
                     text_bubble_boxes.append(bbox)
             elif label_name == "text_free":
-                # Keep higher-confidence free text (narration / large SFX) to avoid random art noise
-                if conf >= 0.56 and bw >= 42 and bh >= 42:
+                # Allow shorter wide SFX / captions like つづく while filtering tiny noise
+                if conf >= 0.48 and bw >= 24 and bh >= 22 and (bw * bh) >= 750:
                     text_free_boxes.append(bbox)
 
-        kept_bubbles = self._non_max_suppression(bubble_boxes, iou_threshold=0.38)
-        chosen_boxes: list[BoundingBox] = list(kept_bubbles)
-        chosen_kinds: list[BubbleKind] = ["bubble"] * len(kept_bubbles)
+        bubble_boxes = self._non_max_suppression(bubble_boxes, iou_threshold=0.45)
+        text_bubble_boxes = self._non_max_suppression(text_bubble_boxes, iou_threshold=0.40)
+        text_free_boxes = self._non_max_suppression(text_free_boxes, iou_threshold=0.40)
 
-        # Add text_bubble boxes that weren't captured by an enclosing bubble
-        for tb in self._non_max_suppression(text_bubble_boxes, iou_threshold=0.35):
-            if not any(self._iou(tb, b) > 0.25 or self._contains(b, tb) for b in chosen_boxes):
-                chosen_boxes.append(tb)
-                chosen_kinds.append("bubble")
+        # Pair each text_bubble box to its best enclosing bubble_box (comic-translate pattern)
+        bubble_to_texts: dict[int, list[BoundingBox]] = {i: [] for i in range(len(bubble_boxes))}
+        unmatched_text_bubbles: list[BoundingBox] = []
 
-        # Add distinct text_free regions (floating text/SFX outside any speech bubble)
-        for tf in self._non_max_suppression(text_free_boxes, iou_threshold=0.35):
-            if not any(self._iou(tf, b) > 0.20 or self._contains(b, tf) for b in chosen_boxes):
-                chosen_boxes.append(tf)
-                chosen_kinds.append("text_free")
+        for tb in text_bubble_boxes:
+            best_idx: int | None = None
+            best_score = 0.0
+            for bi, bb in enumerate(bubble_boxes):
+                overlap = self._overlap_ratio(tb, bb)
+                if overlap > 0.50:
+                    # Prefer the tightest enclosing bubble (highest IoU among containing bubbles)
+                    score = overlap + self._iou(tb, bb)
+                    if score > best_score:
+                        best_score = score
+                        best_idx = bi
+            if best_idx is not None:
+                bubble_to_texts[best_idx].append(tb)
+            else:
+                unmatched_text_bubbles.append(tb)
 
-        return chosen_boxes, chosen_kinds
+        regions: list[DetectedRegion] = []
+
+        for bi, bb in enumerate(bubble_boxes):
+            children = bubble_to_texts[bi]
+            if len(children) == 1:
+                tb = children[0]
+                # Single text block inside bubble: OCR & inpaint on tight tb, layout inside padded tb/bb
+                layout = self._blend_layout_box(tb, bb)
+                regions.append(
+                    DetectedRegion(
+                        text_bbox=tb,
+                        bubble_bbox=bb,
+                        layout_bbox=layout,
+                        kind="bubble",
+                    )
+                )
+            elif len(children) >= 2:
+                # Joined peanut / double-bubble: keep EACH text_bbox separate so they never duplicate!
+                for tb in children:
+                    regions.append(
+                        DetectedRegion(
+                            text_bbox=tb,
+                            bubble_bbox=bb,
+                            layout_bbox=self._pad_box(tb, 6, w, h),
+                            kind="bubble",
+                        )
+                    )
+            else:
+                # Bubble detected without inner text_bubble box: fallback to bubble itself
+                regions.append(
+                    DetectedRegion(
+                        text_bbox=bb,
+                        bubble_bbox=bb,
+                        layout_bbox=bb,
+                        kind="bubble",
+                    )
+                )
+
+        # Add unmatched text_bubble boxes
+        for tb in unmatched_text_bubbles:
+            if not any(self._iou(tb, r.text_bbox) > 0.35 for r in regions):
+                regions.append(
+                    DetectedRegion(
+                        text_bbox=tb,
+                        bubble_bbox=None,
+                        layout_bbox=self._pad_box(tb, 4, w, h),
+                        kind="bubble",
+                    )
+                )
+
+        # Add distinct text_free regions (SFX, captions, red つづく, handwritten notes)
+        for tf in text_free_boxes:
+            overlaps_existing = any(
+                self._iou(tf, r.text_bbox) > 0.25 or self._overlap_ratio(tf, r.layout_bbox) > 0.55
+                for r in regions
+            )
+            if not overlaps_existing:
+                regions.append(
+                    DetectedRegion(
+                        text_bbox=tf,
+                        bubble_bbox=None,
+                        layout_bbox=self._pad_box(tf, 4, w, h),
+                        kind="text_free",
+                    )
+                )
+
+        return regions
+
+    @staticmethod
+    def _blend_layout_box(text_box: BoundingBox, bubble_box: BoundingBox) -> BoundingBox:
+        """Compute clean layout area centered on text_box while using safe room from bubble_box."""
+        # Expand text_box gently within bubble_box without drifting into bubble tails
+        pad_x = max(6, int(text_box.width * 0.14))
+        pad_y = max(6, int(text_box.height * 0.12))
+        x1 = max(bubble_box.x + 2, text_box.x - pad_x)
+        y1 = max(bubble_box.y + 2, text_box.y - pad_y)
+        x2 = min(bubble_box.x + bubble_box.width - 2, text_box.x + text_box.width + pad_x)
+        y2 = min(bubble_box.y + bubble_box.height - 2, text_box.y + text_box.height + pad_y)
+        if x2 <= x1 + 12 or y2 <= y1 + 12:
+            return text_box
+        return BoundingBox(x=x1, y=y1, width=x2 - x1, height=y2 - y1)
+
+    @staticmethod
+    def _pad_box(box: BoundingBox, pad: int, img_w: int, img_h: int) -> BoundingBox:
+        x1 = max(0, box.x - pad)
+        y1 = max(0, box.y - pad)
+        x2 = min(img_w, box.x + box.width + pad)
+        y2 = min(img_h, box.y + box.height + pad)
+        return BoundingBox(x=x1, y=y1, width=max(1, x2 - x1), height=max(1, y2 - y1))
+
+    @staticmethod
+    def _overlap_ratio(inner: BoundingBox, outer: BoundingBox) -> float:
+        """Fraction of `inner`'s area that lies inside `outer`."""
+        x1 = max(inner.x, outer.x)
+        y1 = max(inner.y, outer.y)
+        x2 = min(inner.x + inner.width, outer.x + outer.width)
+        y2 = min(inner.y + inner.height, outer.y + outer.height)
+        inter = max(0, x2 - x1) * max(0, y2 - y1)
+        area = inner.width * inner.height
+        return inter / float(area) if area > 0 else 0.0
 
     def _detect_opencv(self, image_bgr: np.ndarray) -> list[BoundingBox]:
         """Locate bright enclosed speech bubbles and lock onto their tail-free core."""
@@ -188,7 +315,6 @@ class BubbleDetector:
             if hull_area <= 0 or (area / hull_area) < 0.68:
                 continue
 
-            # Trim speech-bubble tail via morphological opening on this contour's local mask
             local_mask = np.zeros((bh, bw), dtype=np.uint8)
             shifted = cnt - np.array([[[x, y]]])
             cv2.drawContours(local_mask, [shifted], -1, 255, -1)

@@ -58,6 +58,20 @@ class MangaOcrEngine:
             return "manga-ocr:kha-white"
         return "demo-ocr:offline-script"
 
+    @staticmethod
+    def _clean_ocr_text(raw: str) -> str:
+        t = raw.strip()
+        # Strip unmatched opening/closing Japanese corner brackets misread from box borders (e.g. 「先生)
+        if t.startswith("「") and "」" not in t:
+            t = t[1:].strip()
+        if t.endswith("」") and "「" not in t:
+            t = t[:-1].strip()
+        if t.startswith("『") and "』" not in t:
+            t = t[1:].strip()
+        if t.endswith("』") and "『" not in t:
+            t = t[:-1].strip()
+        return t
+
     def recognize_bubbles(
         self,
         image_bgr: np.ndarray,
@@ -70,7 +84,7 @@ class MangaOcrEngine:
             for box in boxes:
                 crop = image_bgr[box.y : box.y + box.height, box.x : box.x + box.width]
                 pil_crop = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
-                raw_text = str(self._ocr(pil_crop)).strip()
+                raw_text = self._clean_ocr_text(str(self._ocr(pil_crop)))
                 # Confidence based on non-empty recognition + crop ink contrast
                 gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
                 contrast = float(np.std(gray)) / 128.0

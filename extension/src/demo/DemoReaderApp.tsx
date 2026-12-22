@@ -39,7 +39,7 @@ const VIEW_OPTIONS: readonly SegmentOption<ViewMode>[] = [
 ];
 
 export function DemoReaderApp() {
-  const [activeSampleId, setActiveSampleId] = useState<string>(SAMPLE_MANGA_PAGES[0]?.id ?? "station");
+  const [activeSampleId, setActiveSampleId] = useState<string>(SAMPLE_MANGA_PAGES[0]?.id ?? "sato");
   const [customImageUrl, setCustomImageUrl] = useState<string | null>(null);
   const [customFile, setCustomFile] = useState<File | null>(null);
   const [targetLang, setTargetLang] = useState<TargetLanguage>("en");
@@ -58,7 +58,7 @@ export function DemoReaderApp() {
   const activeSample =
     SAMPLE_MANGA_PAGES.find((p) => p.id === activeSampleId) ?? SAMPLE_MANGA_PAGES[0];
 
-  const activeImageUrl = customImageUrl ?? activeSample?.imagePath ?? "/samples/page-01-station.png";
+  const activeImageUrl = customImageUrl ?? activeSample?.imagePath ?? "/samples/page-01-sato.png";
 
   // Poll local FastAPI engine health once on mount
   useEffect(() => {
@@ -90,13 +90,13 @@ export function DemoReaderApp() {
           blob = customFile;
           filename = customFile.name;
         } else {
-          const url = activeSample?.imagePath ?? "/samples/page-01-station.png";
+          const url = activeSample?.imagePath ?? "/samples/page-01-sato.png";
           const res = await fetch(url);
           if (!res.ok) {
             throw new Error(`Could not load sample manga page (${res.status})`);
           }
           blob = await res.blob();
-          filename = `${activeSample?.id ?? "station"}.png`;
+          filename = `${activeSample?.id ?? "sato"}.png`;
           hint = activeSample?.hint;
         }
 
@@ -110,7 +110,7 @@ export function DemoReaderApp() {
         });
 
         setTranslation(result);
-        setSelectedBubbleId(result.bubbles[0]?.id ?? null);
+        setSelectedBubbleId(null);
         setScanTriggerKey((k) => k + 1);
         if (viewMode === "original") {
           setViewMode("translated");

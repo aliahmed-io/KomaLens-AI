@@ -60,7 +60,7 @@ export interface SampleMangaPage {
   id: string;
   titleEn: string;
   titleJa: string;
-  hint: "station" | "dojo" | "rooftop";
+  hint: string;
   imagePath: string;
   genre: string;
 }

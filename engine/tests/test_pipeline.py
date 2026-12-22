@@ -62,7 +62,7 @@ def test_opencv_detector_finds_all_speech_bubbles() -> None:
     bgr = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     detector = BubbleDetector(prefer_hf=False)
     result = detector.detect(bgr)
-    assert result.detector_name == "opencv:adaptive-bubble-v1"
+    assert result.detector_name == "opencv:adaptive-bubble-v2"
     assert len(result.boxes) == 4
 
 

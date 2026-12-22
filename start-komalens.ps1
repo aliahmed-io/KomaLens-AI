@@ -17,9 +17,9 @@ if (-not (Test-Path $PythonExe)) {
     & $PythonExe -m pip install -r (Join-Path $Root "engine\requirements.txt") -q
 }
 
-Write-Host "[1/3] Starting Local FastAPI Inference Engine on http://127.0.0.1:8765 ..." -ForegroundColor Green
+Write-Host "[1/3] Starting Local FastAPI Inference Engine on http://127.0.0.1:8787 ..." -ForegroundColor Green
 $EngineProc = Start-Process -FilePath $PythonExe `
-    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765" `
+    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8787" `
     -WorkingDirectory (Join-Path $Root "engine") `
     -PassThru
 

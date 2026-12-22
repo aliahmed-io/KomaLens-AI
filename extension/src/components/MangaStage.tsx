@@ -26,7 +26,9 @@ interface MangaStageProps {
   isTranslating: boolean;
   selectedBubbleId: string | null;
   onSelectBubble: (bubbleId: string) => void;
+  onPeekBubble?: (bubble: BubbleResult | null) => void;
   scanTriggerKey: number;
+  pageLabel?: string;
 }
 
 export function MangaStage({
@@ -37,7 +39,9 @@ export function MangaStage({
   isTranslating,
   selectedBubbleId,
   onSelectBubble,
+  onPeekBubble,
   scanTriggerKey,
+  pageLabel,
 }: MangaStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [renderedSize, setRenderedSize] = useState<{ w: number; h: number }>({
@@ -161,8 +165,37 @@ export function MangaStage({
     return "inset(0 0 0 0)";
   }, [translation, viewMode, scanPose.active, scanPose.reveal, wipePercent]);
 
+  const handleEnterBubble = useCallback(
+    (bubble: BubbleResult) => {
+      setHoveredBubbleId(bubble.id);
+      onPeekBubble?.(bubble);
+    },
+    [onPeekBubble],
+  );
+
+  const handleLeaveBubble = useCallback(
+    (bubbleId: string) => {
+      setHoveredBubbleId((prev) => (prev === bubbleId ? null : prev));
+      onPeekBubble?.(null);
+    },
+    [onPeekBubble],
+  );
+
   return (
     <div className="relative mx-auto w-full max-w-[740px] select-none">
+      {pageLabel ? (
+        <div className="mb-1.5 flex items-center justify-between border-b border-[#141413]/14 pb-1">
+          <span className="kl-font-mono text-[11px] font-medium text-[#52504B]">
+            {pageLabel}
+          </span>
+          {translation ? (
+            <span className="kl-font-mono text-[10px] text-[#52504B]">
+              {translation.bubbles.length} bubbles · {translation.cache_hit ? "CACHED" : `${translation.timings.total_ms.toFixed(0)} ms`}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         ref={stageRef}
         className="relative w-full overflow-hidden border border-[#141413]/20 bg-[#FDFBF7] shadow-[0_12px_32px_rgba(20,20,19,0.12)]"
@@ -213,14 +246,10 @@ export function MangaStage({
                   <button
                     key={bubble.id}
                     type="button"
-                    onMouseEnter={() => setHoveredBubbleId(bubble.id)}
-                    onMouseLeave={() =>
-                      setHoveredBubbleId((prev) => (prev === bubble.id ? null : prev))
-                    }
-                    onFocus={() => setHoveredBubbleId(bubble.id)}
-                    onBlur={() =>
-                      setHoveredBubbleId((prev) => (prev === bubble.id ? null : prev))
-                    }
+                    onMouseEnter={() => handleEnterBubble(bubble)}
+                    onMouseLeave={() => handleLeaveBubble(bubble.id)}
+                    onFocus={() => handleEnterBubble(bubble)}
+                    onBlur={() => handleLeaveBubble(bubble.id)}
                     onClick={() => onSelectBubble(bubble.id)}
                     aria-label={`Bubble ${bubble.reading_order}: ${bubble.translated_text}. Original Japanese: ${bubble.original_ja}`}
                     style={{
@@ -230,14 +259,14 @@ export function MangaStage({
                       height: `${height}px`,
                       opacity: revealedByScan ? 1 : 0,
                     }}
-                    className={`pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-lg border px-1.5 text-center transition-opacity duration-200 ${
+                    className={`pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-full border bg-transparent px-1 text-center transition-[opacity,border-color] duration-150 focus-visible:outline-none ${
                       revealedByScan ? "kl-bubble-revealed" : ""
                     } ${
                       isSelected
-                        ? "border-dashed border-[#D93829]/80 bg-[#D93829]/5"
+                        ? "border-dashed border-[#D93829]/85"
                         : isPeeking
-                          ? "border-[#141413]/35 bg-[#F8F5EE]/25"
-                          : "border-transparent hover:border-[#141413]/25"
+                          ? "border-transparent"
+                          : "border-transparent"
                     }`}
                   >
                     <span
@@ -327,28 +356,28 @@ export function MangaStage({
         ) : null}
       </div>
 
-      {/* MengTo reveal-ink-on-hover: Floating Ink-Proof Peek Card (non-clipping, outside mask) */}
-      {activePeekBubble && translation ? (
+      {/* MengTo reveal-ink-on-hover: Fixed non-reflowing Ink-Proof Peek Card (CLS = 0, zero scroll glitch) */}
+      {!onPeekBubble && activePeekBubble && translation ? (
         <div
           role="status"
           aria-live="polite"
-          className="kl-frame-brackets mt-3 border border-[#141413]/20 bg-[#FDFBF7] px-4 py-3 text-sm text-[#141413]"
+          className="pointer-events-none fixed bottom-4 left-1/2 z-50 w-[min(680px,calc(100vw-32px))] -translate-x-1/2 border border-[#141413]/28 bg-[#FDFBF7]/98 px-4 py-2.5 text-sm text-[#141413] shadow-[0_12px_36px_rgba(20,20,19,0.22)] backdrop-blur-sm"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141413]/12 pb-2">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-[2px] bg-[#D93829] kl-font-mono text-[11px] font-semibold text-[#F8F5EE]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] bg-[#D93829] kl-font-mono text-[11px] font-semibold text-[#F8F5EE]">
                 {activePeekBubble.reading_order}
               </span>
-              <span className="kl-font-serif text-base font-semibold text-[#141413]">
+              <span className="kl-font-serif truncate text-sm font-semibold text-[#141413]">
                 {activePeekBubble.original_ja}
               </span>
             </div>
-            <span className="kl-font-mono text-xs text-[#52504B]">
+            <span className="kl-font-mono shrink-0 text-[11px] text-[#52504B]">
               OCR {Math.round(activePeekBubble.ocr_confidence * 100)}%
             </span>
           </div>
           {activePeekBubble.literal_note ? (
-            <p className="mt-2 text-xs leading-relaxed text-[#52504B]">
+            <p className="mt-1 truncate text-[11px] text-[#52504B]">
               {activePeekBubble.literal_note}
             </p>
           ) : null}

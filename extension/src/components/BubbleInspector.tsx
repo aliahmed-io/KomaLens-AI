@@ -16,14 +16,14 @@ export function BubbleInspector({
 }: BubbleInspectorProps) {
   if (!translation) {
     return (
-      <aside className="kl-frame kl-frame-brackets p-5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[#141413]">
-          <Layers className="h-4 w-4 text-[#D93829]" aria-hidden="true" />
+      <aside className="kl-brackets-dark border border-[#F5F0E6]/12 p-5 text-[#F5F0E6]">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Layers className="h-4 w-4 text-[#E23D28]" aria-hidden="true" />
           <h2>Bubble Inspector</h2>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-[#52504B]">
-          Translate a page to inspect detected speech bubbles, per-stage pipeline
-          timings, and edit any localized line live.
+        <p className="mt-2.5 text-xs leading-relaxed text-[#9B9589]">
+          Translate any plate to inspect detected regions, per-stage pipeline latency,
+          and live-edit localized dialogue right on the canvas.
         </p>
       </aside>
     );
@@ -32,20 +32,20 @@ export function BubbleInspector({
   const { timings } = translation;
 
   return (
-    <aside className="kl-frame kl-frame-brackets flex flex-col gap-4 p-4">
+    <aside className="kl-brackets-dark flex flex-col gap-4 border border-[#F5F0E6]/12 p-4 text-[#F5F0E6]">
       {/* Header + Cache Badge */}
-      <div className="flex items-center justify-between border-b border-[#141413]/14 pb-3">
+      <div className="flex items-center justify-between border-b border-[#F5F0E6]/12 pb-3">
         <div className="flex items-center gap-2">
-          <Layers className="h-4 w-4 text-[#D93829]" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-[#141413]">
-            Bubble Inspector ({translation.bubbles.length})
+          <Layers className="h-4 w-4 text-[#E23D28]" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-[#F5F0E6]">
+            Inspector ({translation.bubbles.length})
           </h2>
         </div>
         <span
-          className={`kl-font-mono rounded-[2px] px-2 py-0.5 text-[11px] font-medium ${
+          className={`kl-font-mono rounded-[2px] px-2 py-0.5 text-[10px] font-medium ${
             translation.cache_hit
-              ? "bg-[#2D6A4F]/12 text-[#2D6A4F]"
-              : "bg-[#141413]/8 text-[#52504B]"
+              ? "bg-[#3A8B64]/20 text-[#86EFAC]"
+              : "bg-[#F5F0E6]/10 text-[#9B9589]"
           }`}
         >
           {translation.cache_hit ? "SHA-256 HIT" : "LIVE RUN"}
@@ -54,7 +54,7 @@ export function BubbleInspector({
 
       {/* Real Per-Stage Timings Grid */}
       <div>
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[#52504B]">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#9B9589]">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Pipeline telemetry</span>
         </div>
@@ -67,31 +67,31 @@ export function BubbleInspector({
           ].map((item) => (
             <div
               key={item.label}
-              className="border border-[#141413]/12 bg-[#EFECE3]/65 px-2.5 py-2"
+              className="border border-[#F5F0E6]/10 bg-[#0C0C0B]/80 px-2.5 py-2"
             >
-              <div className="text-[11px] text-[#52504B]">{item.label}</div>
-              <div className="kl-font-mono text-sm font-semibold text-[#141413]">
+              <div className="text-[10px] text-[#9B9589]">{item.label}</div>
+              <div className="kl-font-mono mt-0.5 text-sm font-semibold text-[#F5F0E6]">
                 {item.value}
               </div>
             </div>
           ))}
         </div>
-        <div className="mt-2 flex items-center justify-between border-t border-[#141413]/10 pt-2 text-[11px] text-[#52504B]">
+        <div className="mt-2.5 flex items-center justify-between border-t border-[#F5F0E6]/10 pt-2 text-[11px] text-[#9B9589]">
           <span className="truncate">{translation.backend_used}</span>
-          <span className="kl-font-mono font-semibold text-[#141413]">
-            {timings.total_ms.toFixed(0)} ms total
+          <span className="kl-font-mono font-semibold text-[#F5F0E6]">
+            {timings.total_ms.toFixed(0)} ms
           </span>
         </div>
       </div>
 
       {/* Editable Bubble List in Authentic RTL Reading Order */}
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-[#52504B]">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#9B9589]">
+          <Sparkles className="h-3.5 w-3.5 text-[#E23D28]" aria-hidden="true" />
           <span>Reading order (right-to-left)</span>
         </div>
 
-        <div className="flex max-h-[460px] flex-col gap-2 overflow-y-auto pr-0.5">
+        <div className="flex max-h-[470px] flex-col gap-2 overflow-y-auto pr-0.5">
           {translation.bubbles.map((bubble: BubbleResult) => {
             const selected = bubble.id === selectedBubbleId;
             return (
@@ -100,20 +100,26 @@ export function BubbleInspector({
                 onClick={() => onSelectBubble(bubble.id)}
                 className={`border p-2.5 transition-colors ${
                   selected
-                    ? "border-[#D93829] bg-[#FDFBF7]"
-                    : "border-[#141413]/14 bg-[#F8F5EE]/80 hover:border-[#141413]/30"
+                    ? "border-[#E23D28] bg-[#0C0C0B]"
+                    : "border-[#F5F0E6]/10 bg-[#0C0C0B]/60 hover:border-[#F5F0E6]/28"
                 }`}
               >
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="kl-font-mono inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] bg-[#141413] text-[11px] text-[#F8F5EE]">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`kl-font-mono inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] text-[10px] font-semibold ${
+                        selected
+                          ? "bg-[#E23D28] text-[#F5F0E6]"
+                          : "bg-[#F5F0E6]/14 text-[#F5F0E6]"
+                      }`}
+                    >
                       {bubble.reading_order}
                     </span>
-                    <span className="kl-font-serif truncate text-xs font-medium text-[#141413]">
+                    <span className="kl-font-serif truncate text-xs font-medium text-[#F5F0E6]">
                       {bubble.original_ja}
                     </span>
                   </div>
-                  <span className="kl-font-mono shrink-0 text-[11px] text-[#52504B]">
+                  <span className="kl-font-mono shrink-0 text-[10px] text-[#9B9589]">
                     {Math.round(bubble.ocr_confidence * 100)}%
                   </span>
                 </div>
@@ -127,7 +133,7 @@ export function BubbleInspector({
                   dir={bubble.direction}
                   value={bubble.translated_text}
                   onChange={(e) => onEditBubbleText(bubble.id, e.target.value)}
-                  className="w-full resize-none border border-[#141413]/18 bg-[#FDFBF7] px-2 py-1.5 text-xs text-[#141413] focus:border-[#D93829]"
+                  className="w-full resize-none border border-[#F5F0E6]/14 bg-[#161614] px-2 py-1.5 text-xs text-[#F5F0E6] focus:border-[#E23D28]"
                 />
               </div>
             );

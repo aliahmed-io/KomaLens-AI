@@ -16,9 +16,9 @@ interface SegmentedControlProps<T extends string> {
 }
 
 /**
- * MengTo `segmented-field-menu` implementation:
- * Dark sumi housing (#141413) with 4px inner padding; selected segment reverses ink
- * onto a pale washi plate (#F8F5EE) while hover stays restrained.
+ * MengTo `segmented-field-menu` unified with KomaLens v2 Obsidian Studio tokens:
+ * Charcoal housing (#161614, 1px subtle ivory hairline) with 4px inner padding;
+ * selected segment reverses onto warm washi ivory (#F5F0E6).
  */
 export function SegmentedControl<T extends string>({
   label,
@@ -33,7 +33,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex items-center gap-1 rounded-[6px] bg-[#141413] p-1"
+      className="inline-flex items-center gap-1 rounded-[6px] border border-[#F5F0E6]/12 bg-[#161614] p-1"
     >
       {options.map((opt) => {
         const selected = opt.value === value;
@@ -46,8 +46,8 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] font-medium transition-colors duration-150 ${padClass} ${
               selected
-                ? "bg-[#F8F5EE] text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.22)]"
-                : "text-[#F8F5EE]/75 hover:bg-[#F8F5EE]/10 hover:text-[#F8F5EE]"
+                ? "bg-[#F5F0E6] text-[#0C0C0B] shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
+                : "text-[#F5F0E6]/72 hover:bg-[#F5F0E6]/10 hover:text-[#F5F0E6]"
             }`}
           >
             {opt.icon ? (

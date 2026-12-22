@@ -1,33 +1,38 @@
 /**
- * KomaLens-AI Design Tokens
- * Grounded in MengTo `light-mode-paper-technical`, `framed-grid-layout`,
- * `segmented-field-menu`, and Japanese editorial ink-and-paper craft.
+ * KomaLens-AI Studio Design Tokens (v2 — Tokyo Print-House Editorial System)
+ * Anchored in MengTo `build-awwwards-quality-sites`, `editorial-portfolio-chapters`,
+ * `align-diagonal-guides`, `segmented-field-menu`, and `cinematic-gsap-lenis-motion-system`.
  */
 
 export const COLOR_TOKENS = {
-  /** Warm Japanese washi manuscript paper */
-  washiPaper: "#F8F5EE",
-  /** Secondary recessed paper tone for controls & inspector headers */
-  washiRecessed: "#EFECE3",
-  /** Pure bright print surface for active plates & speech bubbles */
-  washiBright: "#FDFBF7",
-  /** Sumi ink primary foreground & outer architectural framing */
-  sumiInk: "#141413",
-  /** Softened sumi charcoal for secondary metadata */
-  sumiMuted: "#52504B",
-  /** Hairline 1px editorial rule */
-  sumiHairline: "rgba(20, 20, 19, 0.14)",
-  /** Printmaker L-bracket registration mark */
-  sumiBracket: "rgba(20, 20, 19, 0.36)",
-  /** Diagonal technical hatch texture (< 0.04 opacity) */
-  sumiHatch: "rgba(20, 20, 19, 0.032)",
-  /** Restrained vermilion hanko stamp accent — active live states & primary action ONLY */
-  hankoVermilion: "#D93829",
-  hankoVermilionHover: "#B92D20",
-  hankoTint: "rgba(217, 56, 41, 0.10)",
+  /** Deep obsidian sumi-e canvas for hero, dark studio chrome, and editorial bands */
+  obsidianInk: "#0C0C0B",
+  /** Elevated architectural charcoal slab */
+  charcoalSlab: "#161614",
+  /** Subtle dark hairline rule */
+  obsidianRule: "rgba(245, 240, 230, 0.11)",
+  /** Printmaker guide rail on dark surfaces */
+  obsidianRail: "rgba(245, 240, 230, 0.18)",
+  /** Warm archival Japanese print paper for light proof chapters & manga mount */
+  washiIvory: "#F5F0E6",
+  /** Secondary recessed ivory for inset ledgers */
+  washiRecessed: "#EAE4D7",
+  /** Pure bright print surface */
+  washiBright: "#FBF8F2",
+  /** Quiet technical metadata ink */
+  ashOnDark: "#9B9589",
+  ashOnLight: "#5A554C",
+  /** Hairline rule on warm ivory */
+  ivoryRule: "rgba(12, 12, 11, 0.14)",
+  /** Printmaker corner registration mark */
+  ivoryBracket: "rgba(12, 12, 11, 0.36)",
+  /** Single unmistakable vermilion hanko stamp accent */
+  vermilionSeal: "#E23D28",
+  vermilionHover: "#C7321F",
+  vermilionGlow: "rgba(226, 61, 40, 0.16)",
   /** Semantic status indicators */
-  mossOk: "#2D6A4F",
-  amberWarn: "#B4690E",
+  mossOk: "#3A8B64",
+  amberWarn: "#D18A29",
 } as const;
 
 /** 8pt grid spacing scale */
@@ -38,21 +43,20 @@ export const SPACING_TOKENS = {
   lg: "24px",
   xl: "32px",
   xxl: "48px",
+  chapter: "120px",
 } as const;
 
 export const RADIUS_TOKENS = {
-  /** Outer architectural shell radius (softly framed per light-mode-paper-technical) */
-  shell: "12px",
-  /** Internal technical frames stay crisp & rectangular */
+  shell: "8px",
   frame: "2px",
-  /** Segmented dock housing & active plate */
   dock: "6px",
   segment: "4px",
 } as const;
 
 export const TYPOGRAPHY_TOKENS = {
+  displaySerif: '"Cormorant Garamond", "Shippori Mincho", Georgia, serif',
   editorialSans: '"Space Grotesk", "Inter", system-ui, -apple-system, sans-serif',
-  editorialSerif: '"Shippori Mincho", "Georgia", serif',
+  japaneseSerif: '"Shippori Mincho", Georgia, serif',
   monoSpec: '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace',
   comicLatin: '"Comic Neue", "Bangers", "Trebuchet MS", sans-serif',
   comicArabic: '"Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif',
@@ -61,12 +65,14 @@ export const TYPOGRAPHY_TOKENS = {
 export const MOTION_TOKENS = {
   /** Single-clock optical scanline sweep duration (ms) */
   scanDurationMs: 1180,
-  /** Bubble reveal settle duration (ms) */
-  bubbleRevealMs: 320,
-  /** Ink-on-hover tooltip entrance (ms) */
-  peekMs: 160,
-  /** Crisp deceleration curve */
-  easeEditorial: "cubic-bezier(0.22, 1, 0.36, 1)",
+  /** Editorial section entrance (ms) */
+  chapterRevealMs: 760,
+  /** Staggered word reveal step (s) */
+  wordStaggerSec: 0.065,
+  /** Control feedback (ms) */
+  controlMs: 180,
+  /** Cinematic deceleration curve */
+  easeEditorial: "cubic-bezier(0.16, 1, 0.3, 1)",
 } as const;
 
 export type ColorTokenName = keyof typeof COLOR_TOKENS;

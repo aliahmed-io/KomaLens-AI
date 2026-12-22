@@ -99,13 +99,34 @@ class ContextTranslator:
     def _try_translate_free(
         self, ja_lines: list[str], target_lang: TargetLanguage
     ) -> list[TranslatedLine] | None:
-        """Translate all bubbles on the page in a single batched zero-key request."""
-        try:
-            # Join all bubbles with a unique newline separator so 20 bubbles = 1 request
-            cleaned_lines = [line.strip() or "…" for line in ja_lines]
-            joined = "\n".join(cleaned_lines)
+        """Translate all bubbles using free zero-key neural endpoints with automatic fallback."""
+        cleaned_lines = [line.strip() or "…" for line in ja_lines]
 
-            with httpx.Client(timeout=15.0) as client:
+        # Attempt 1: Google GTX single-request batch (fastest when available)
+        gtx = self._try_gtx_batch(cleaned_lines, target_lang)
+        if gtx is not None:
+            return gtx
+
+        # Attempt 2: MyMemory free API (reliable when GTX returns 429)
+        mymemory = self._try_mymemory(cleaned_lines, target_lang)
+        if mymemory is not None:
+            return mymemory
+
+        return None
+
+    @staticmethod
+    def _clean_punctuation(text: str) -> str:
+        tr = re.sub(r"\s+([!?.,:;])", r"\1", text)
+        tr = re.sub(r"([!?])\s+([!?])", r"\1\2", tr)
+        tr = tr.replace("．．", "..").replace("．", ".")
+        return tr.strip()
+
+    def _try_gtx_batch(
+        self, cleaned_lines: list[str], target_lang: TargetLanguage
+    ) -> list[TranslatedLine] | None:
+        try:
+            joined = "\n".join(cleaned_lines)
+            with httpx.Client(timeout=8.0) as client:
                 resp = client.get(
                     "https://translate.googleapis.com/translate_a/single",
                     params={
@@ -126,16 +147,52 @@ class ContextTranslator:
             split_lines = [ln.strip() for ln in full_translated.split("\n")]
             results: list[TranslatedLine] = []
             for idx, orig in enumerate(cleaned_lines):
-                tr = split_lines[idx] if idx < len(split_lines) and split_lines[idx] else orig
-                # Clean spaced punctuation artifacts like "! !" -> "!!" or "? !" -> "?!"
-                tr = re.sub(r"\s+([!?.,:;])", r"\1", tr)
-                tr = re.sub(r"([!?])\s+([!?])", r"\1\2", tr)
+                raw = split_lines[idx] if idx < len(split_lines) and split_lines[idx] else orig
                 results.append(
                     TranslatedLine(
-                        translated_text=tr,
+                        translated_text=self._clean_punctuation(raw),
                         literal_note=f"Live neural translation from manga-ocr: {orig}",
                     )
                 )
+            return results
+        except Exception:
+            return None
+
+    def _try_mymemory(
+        self, cleaned_lines: list[str], target_lang: TargetLanguage
+    ) -> list[TranslatedLine] | None:
+        try:
+            results: list[TranslatedLine] = []
+            with httpx.Client(timeout=10.0) as client:
+                for orig in cleaned_lines:
+                    if orig in ("…", "...", ""):
+                        results.append(TranslatedLine(translated_text="...", literal_note="Pause / silence"))
+                        continue
+                    curated = CURATED_BY_JA.get(orig)
+                    if curated is not None:
+                        results.append(
+                            TranslatedLine(
+                                translated_text=curated.translations[target_lang],
+                                literal_note=curated.literal_notes[target_lang],
+                            )
+                        )
+                        continue
+                    resp = client.get(
+                        "https://api.mymemory.translated.net/get",
+                        params={"q": orig, "langpair": f"ja|{target_lang}"},
+                    )
+                    if resp.status_code != 200:
+                        return None
+                    data = resp.json()
+                    tr = str(data.get("responseData", {}).get("translatedText", "")).strip()
+                    if not tr or "MYMEMORY WARNING" in tr.upper():
+                        return None
+                    results.append(
+                        TranslatedLine(
+                            translated_text=self._clean_punctuation(tr),
+                            literal_note=f"Live neural translation (MyMemory) from manga-ocr: {orig}",
+                        )
+                    )
             return results
         except Exception:
             return None

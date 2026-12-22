@@ -171,5 +171,10 @@ class KomaLensPipeline:
             ),
         )
 
-        self.cache.set(page_hash, target_lang, backend, response)
+        has_offline_fallback = any(
+            b.translated_text.startswith(("[Offline]", "[غير متصل]", "[Hors ligne]", "[Sin conexión]"))
+            for b in bubbles
+        )
+        if not has_offline_fallback:
+            self.cache.set(page_hash, target_lang, backend, response)
         return response

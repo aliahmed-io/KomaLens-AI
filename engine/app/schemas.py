@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 TargetLanguage = Literal["en", "ar", "fr", "es"]
 TranslatorBackend = Literal["auto", "ollama", "nllb", "demo-cache"]
 TextDirection = Literal["ltr", "rtl"]
+BubbleKind = Literal["bubble", "text_free"]
 
 
 class BoundingBox(BaseModel):
@@ -21,10 +22,11 @@ class BoundingBox(BaseModel):
 
 
 class BubbleResult(BaseModel):
-    """Single detected, OCR'd, and translated manga speech bubble."""
+    """Single detected, OCR'd, and translated manga speech bubble or free-floating text."""
 
     id: str = Field(..., description="Stable bubble identifier (e.g. b-01)")
     reading_order: int = Field(..., ge=1, description="1-based authentic RTL top-to-bottom manga order")
+    kind: BubbleKind = Field(default="bubble", description="Whether text is inside a speech bubble or floating free")
     bbox: BoundingBox
     original_ja: str = Field(..., description="Recognized Japanese text")
     translated_text: str = Field(..., description="Localized translation in target language")
@@ -32,6 +34,7 @@ class BubbleResult(BaseModel):
     ocr_confidence: float = Field(..., ge=0.0, le=1.0, description="OCR confidence score")
     direction: TextDirection = Field(default="ltr", description="Text layout direction (rtl for Arabic)")
     background_hex: str = Field(default="#FFFFFF", description="Sampled interior fill color of the bubble")
+    text_color_hex: str = Field(default="#141413", description="High-contrast foreground ink color")
     is_vertical_source: bool = Field(default=True, description="Whether source Japanese text is vertical")
 
 

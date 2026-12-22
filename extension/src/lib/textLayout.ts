@@ -148,11 +148,11 @@ export function fitTextInBubble(
   const lineHeight = isArabic ? 1.32 : 1.18;
 
   // Elliptical speech bubble safe interior (~66% width, ~62% height) so ink never touches borders
-  const safeW = Math.max(36, bubbleWidthPx * 0.66);
-  const safeH = Math.max(30, bubbleHeightPx * 0.62);
+  const safeW = Math.max(36, bubbleWidthPx * 0.68);
+  const safeH = Math.max(30, bubbleHeightPx * 0.64);
 
   const minFont = 9;
-  const maxFont = Math.min(20, Math.max(11, Math.floor(Math.min(safeW, safeH) * 0.21)));
+  const maxFont = Math.min(44, Math.max(12, Math.floor(Math.min(safeW, safeH) * 0.34)));
 
   let bestSize = minFont;
   let bestLines = wrapBalancedLines(text, safeW, minFont, isArabic);

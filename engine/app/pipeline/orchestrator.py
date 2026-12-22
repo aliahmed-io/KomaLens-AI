@@ -103,10 +103,12 @@ class KomaLensPipeline:
 
         img_h, img_w = image_bgr.shape[:2]
 
-        # Stage 1: Speech-bubble detection + authentic manga RTL reading order
+        # Stage 1: Speech-bubble & free-text detection + authentic manga RTL reading order
         t0 = time.perf_counter()
         detection = self.detector.detect(image_bgr)
+        kind_by_box = {id(box): detection.kind_for(i) for i, box in enumerate(detection.boxes)}
         ordered_boxes = sort_manga_reading_order(detection.boxes)
+        ordered_kinds = [kind_by_box.get(id(b), "bubble") for b in ordered_boxes]
         detect_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         # Stage 2: Japanese Manga OCR
@@ -116,9 +118,9 @@ class KomaLensPipeline:
         )
         ocr_ms = round((time.perf_counter() - t1) * 1000.0, 2)
 
-        # Stage 3: OpenCV bubble text inpainting
+        # Stage 3: Color-aware OpenCV bubble text inpainting
         t2 = time.perf_counter()
-        inpaint_res = self.inpainter.clean_page(image_bgr, ordered_boxes)
+        inpaint_res = self.inpainter.clean_page(image_bgr, ordered_boxes, kinds=ordered_kinds)
         inpaint_ms = round((time.perf_counter() - t2) * 1000.0, 2)
 
         # Stage 4: Context-aware full-page translation
@@ -131,14 +133,20 @@ class KomaLensPipeline:
 
         direction = "rtl" if target_lang == "ar" else "ltr"
         bubbles: list[BubbleResult] = []
-        for idx, (box, ocr_out, tr_out, fill_hex) in enumerate(
-            zip(ordered_boxes, ocr_outputs, translated_lines, inpaint_res.bubble_fills),
+        for idx, (box, kind, ocr_out, tr_out, fill_hex) in enumerate(
+            zip(ordered_boxes, ordered_kinds, ocr_outputs, translated_lines, inpaint_res.bubble_fills),
             start=1,
         ):
+            text_hex = (
+                inpaint_res.text_colors[idx - 1]
+                if (idx - 1) < len(inpaint_res.text_colors)
+                else "#141413"
+            )
             bubbles.append(
                 BubbleResult(
                     id=f"b-{idx:02d}",
                     reading_order=idx,
+                    kind=kind,
                     bbox=box,
                     original_ja=ocr_out.text,
                     translated_text=tr_out.translated_text,
@@ -146,6 +154,7 @@ class KomaLensPipeline:
                     ocr_confidence=ocr_out.confidence,
                     direction=direction,
                     background_hex=fill_hex,
+                    text_color_hex=text_hex,
                     is_vertical_source=ocr_out.is_vertical,
                 )
             )

@@ -274,8 +274,13 @@ export function MangaStage({
                       style={{
                         fontSize: `${plan.fontSizePx}px`,
                         lineHeight: plan.lineHeight,
+                        color: bubble.text_color_hex ?? "#141413",
+                        textShadow:
+                          bubble.kind === "text_free"
+                            ? "-2px -2px 0 #FDFBF7, 2px -2px 0 #FDFBF7, -2px 2px 0 #FDFBF7, 2px 2px 0 #FDFBF7, 0 0 6px #FDFBF7"
+                            : undefined,
                       }}
-                      className={`block max-w-[88%] text-[#141413] ${
+                      className={`block max-w-[90%] ${
                         plan.isArabic ? "kl-bubble-arabic" : "kl-bubble-latin"
                       }`}
                     >

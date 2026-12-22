@@ -189,3 +189,53 @@ def test_ocr_cleaner_and_stammer_normalization() -> None:
     assert _contains_japanese("合格") is True
 
 
+def test_character_glossary_parse_and_protection() -> None:
+    glossary_text = "晴山空 = Sora Harayama (he/him)\n雨宮静久 -> Shizuku Amamiya"
+    parsed = ContextTranslator.parse_glossary(glossary_text)
+    assert len(parsed) == 2
+    assert parsed[0] == ("晴山空", "Sora Harayama", "he/him")
+    assert parsed[1] == ("雨宮静久", "Shizuku Amamiya", "")
+
+    protected, maps = ContextTranslator._protect_glossary_terms(
+        ["俺は晴山空だ！", "雨宮静久さん…だっけ？"], parsed
+    )
+    assert "KLNAME" in protected[0]
+    assert "晴山空" not in protected[0]
+
+    from app.pipeline.translator import TranslatedLine
+
+    restored = ContextTranslator._restore_glossary_terms(
+        [
+            TranslatedLine(translated_text=f"I am {protected[0].replace('俺は', '').replace('だ！', '')}!", literal_note=""),
+            TranslatedLine(translated_text=f"{protected[1].replace('さん…だっけ？', '')}... right?", literal_note=""),
+        ],
+        maps,
+    )
+    assert "Sora Harayama" in restored[0].translated_text
+    assert "Shizuku Amamiya" in restored[1].translated_text
+
+
+def test_extract_cbz_archive_natural_page_order() -> None:
+    import io
+    import zipfile
+
+    page_bytes = _make_synthetic_manga_page()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("ch01/page_10.png", page_bytes)
+        zf.writestr("ch01/page_2.png", page_bytes)
+        zf.writestr("ch01/page_1.png", page_bytes)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/extract-archive",
+        files={"file": ("chapter-01.cbz", buf.getvalue(), "application/zip")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["page_count"] == 3
+    assert [p["filename"] for p in body["pages"]] == ["page_1.png", "page_2.png", "page_10.png"]
+    assert body["pages"][0]["data_url"].startswith("data:image/png;base64,")
+
+
+

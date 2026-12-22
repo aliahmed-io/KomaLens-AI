@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "KomaLens-AI — Live Manga & Comic Translator",
-  "version": "1.0.0",
-  "description": "100% free, local-first Japanese manga translator with live bubble inpainting, comic re-lettering, Arabic RTL, and hover-to-peek.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "version": "1.1.0",
+  "description": "100% free, local-first Japanese manga translator with live bubble inpainting, Arabic RTL, screen-crop snip, auto-scroll, and glossary.",
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
   "host_permissions": [
     "http://127.0.0.1:8787/*",
     "http://localhost:8787/*",
@@ -22,6 +22,20 @@
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "translate-page": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "Translate manga pages on the active tab"
+    },
+    "snip-region": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "Snip and translate any screen region (works on canvas readers)"
+    }
   },
   "background": {
     "service_worker": "background.js",

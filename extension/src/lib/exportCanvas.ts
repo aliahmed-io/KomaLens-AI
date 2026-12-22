@@ -1,5 +1,9 @@
-import type { TargetLanguage, TranslatePageResponse } from "../types/komalens";
-import { fitTextInBubble } from "./textLayout";
+import type {
+  FontPreset,
+  TargetLanguage,
+  TranslatePageResponse,
+} from "../types/komalens";
+import { fitTextInBubble, resolveFontFamily } from "./textLayout";
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -13,11 +17,13 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 /**
  * Composite the cleaned inpainted manga plate + all re-lettered comic / Arabic RTL
- * bubbles (including any live Inspector edits) into a full-resolution PNG Blob.
+ * bubbles (including live Inspector edits, font preset, and size scale) into a full-res PNG Blob.
  */
 export async function renderTranslatedPageToBlob(
   translation: TranslatePageResponse,
   targetLang: TargetLanguage,
+  fontPreset: FontPreset = "comic",
+  fontScale: number = 1.0,
 ): Promise<Blob> {
   if ("fonts" in document) {
     await document.fonts.ready;
@@ -37,10 +43,8 @@ export async function renderTranslatedPageToBlob(
 
   for (const bubble of translation.bubbles) {
     const { x, y, width, height } = bubble.bbox;
-    const plan = fitTextInBubble(bubble.translated_text, width, height, targetLang);
-    const fontFamily = plan.isArabic
-      ? '"Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif'
-      : '"Comic Neue", "Trebuchet MS", "Arial Narrow", sans-serif';
+    const plan = fitTextInBubble(bubble.translated_text, width, height, targetLang, fontScale);
+    const fontFamily = resolveFontFamily(fontPreset, plan.isArabic);
 
     ctx.save();
     ctx.font = `700 ${plan.fontSizePx}px ${fontFamily}`;
@@ -93,8 +97,10 @@ export async function downloadTranslatedPage(
   translation: TranslatePageResponse,
   targetLang: TargetLanguage,
   filePrefix: string,
+  fontPreset: FontPreset = "comic",
+  fontScale: number = 1.0,
 ): Promise<void> {
-  const blob = await renderTranslatedPageToBlob(translation, targetLang);
+  const blob = await renderTranslatedPageToBlob(translation, targetLang, fontPreset, fontScale);
   const url = URL.createObjectURL(blob);
   const safeName = filePrefix.replace(/[^a-zA-Z0-9_-]+/g, "-").toLowerCase();
   const anchor = document.createElement("a");
@@ -109,10 +115,12 @@ export async function downloadTranslatedPage(
 export async function copyTranslatedPageToClipboard(
   translation: TranslatePageResponse,
   targetLang: TargetLanguage,
+  fontPreset: FontPreset = "comic",
+  fontScale: number = 1.0,
 ): Promise<void> {
   if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
     throw new Error("Clipboard image copy is not supported in this browser context.");
   }
-  const blob = await renderTranslatedPageToBlob(translation, targetLang);
+  const blob = await renderTranslatedPageToBlob(translation, targetLang, fontPreset, fontScale);
   await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }

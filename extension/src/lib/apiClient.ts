@@ -1,4 +1,5 @@
 import type {
+  ArchiveExtractResponse,
   HealthResponse,
   TargetLanguage,
   TranslatePageResponse,
@@ -27,6 +28,7 @@ export async function translatePageBlob(params: {
   backend: TranslatorBackend;
   pageHint?: string;
   bypassCache?: boolean;
+  glossary?: string;
   baseUrl?: string;
 }): Promise<TranslatePageResponse> {
   const {
@@ -36,6 +38,7 @@ export async function translatePageBlob(params: {
     backend,
     pageHint,
     bypassCache = false,
+    glossary,
     baseUrl = DEFAULT_ENGINE_URL,
   } = params;
 
@@ -45,6 +48,9 @@ export async function translatePageBlob(params: {
   formData.append("backend", backend);
   if (pageHint) {
     formData.append("page_hint", pageHint);
+  }
+  if (glossary && glossary.trim()) {
+    formData.append("glossary", glossary.trim());
   }
   formData.append("bypass_cache", String(bypassCache));
 
@@ -59,4 +65,24 @@ export async function translatePageBlob(params: {
   }
 
   return (await response.json()) as TranslatePageResponse;
+}
+
+export async function extractArchiveFile(
+  file: File,
+  baseUrl: string = DEFAULT_ENGINE_URL,
+): Promise<ArchiveExtractResponse> {
+  const formData = new FormData();
+  formData.append("file", file, file.name);
+
+  const response = await fetch(`${baseUrl}/api/extract-archive`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "Archive extraction failed");
+    throw new Error(`Archive import failed (${response.status}): ${detail}`);
+  }
+
+  return (await response.json()) as ArchiveExtractResponse;
 }

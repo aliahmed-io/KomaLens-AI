@@ -9,10 +9,11 @@ import {
 } from "react";
 import { MoveHorizontal } from "lucide-react";
 import { evaluateScanPose, type ScanPose } from "../lib/scanClock";
-import { fitTextInBubble } from "../lib/textLayout";
+import { fitTextInBubble, resolveFontFamily } from "../lib/textLayout";
 import { MOTION_TOKENS } from "../tokens/designTokens";
 import type {
   BubbleResult,
+  FontPreset,
   TargetLanguage,
   TranslatePageResponse,
   ViewMode,
@@ -29,6 +30,9 @@ interface MangaStageProps {
   onPeekBubble?: (bubble: BubbleResult | null) => void;
   scanTriggerKey: number;
   pageLabel?: string;
+  fontPreset?: FontPreset;
+  fontScale?: number;
+  forceOriginal?: boolean;
 }
 
 export function MangaStage({
@@ -42,6 +46,9 @@ export function MangaStage({
   onPeekBubble,
   scanTriggerKey,
   pageLabel,
+  fontPreset = "comic",
+  fontScale = 1.0,
+  forceOriginal = false,
 }: MangaStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [renderedSize, setRenderedSize] = useState<{ w: number; h: number }>({
@@ -151,7 +158,7 @@ export function MangaStage({
   // - "wipe": reveals translated layer to the left of wipePercent (or full scan sweep)
   // - "translated": reveals down to scanPose.reveal during active sweep
   const translatedClipPath = useMemo(() => {
-    if (!translation || viewMode === "original") {
+    if (!translation || viewMode === "original" || forceOriginal) {
       return "inset(0 100% 0 0)";
     }
     if (scanPose.active) {
@@ -163,7 +170,7 @@ export function MangaStage({
       return `inset(0 ${rightClip.toFixed(2)}% 0 0)`;
     }
     return "inset(0 0 0 0)";
-  }, [translation, viewMode, scanPose.active, scanPose.reveal, wipePercent]);
+  }, [translation, viewMode, forceOriginal, scanPose.active, scanPose.reveal, wipePercent]);
 
   const handleEnterBubble = useCallback(
     (bubble: BubbleResult) => {
@@ -240,6 +247,7 @@ export function MangaStage({
                   width,
                   height,
                   targetLang,
+                  fontScale,
                 );
 
                 return (
@@ -274,6 +282,7 @@ export function MangaStage({
                       style={{
                         fontSize: `${plan.fontSizePx}px`,
                         lineHeight: plan.lineHeight,
+                        fontFamily: resolveFontFamily(fontPreset, plan.isArabic),
                         color: bubble.text_color_hex ?? "#141413",
                         textShadow:
                           bubble.kind === "text_free"

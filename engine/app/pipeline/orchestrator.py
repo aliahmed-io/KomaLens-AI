@@ -94,13 +94,20 @@ class KomaLensPipeline:
         backend: TranslatorBackend = "auto",
         page_hint: str | None = None,
         bypass_cache: bool = False,
+        glossary: str | None = None,
     ) -> TranslatePageResponse:
         """Execute full 4-stage pipeline on raw image bytes."""
         total_start = time.perf_counter()
         page_hash = self.cache.compute_page_hash(image_bytes)
+        clean_glossary = (glossary or "").strip()
+        glossary_hash = (
+            self.cache.compute_page_hash(clean_glossary.encode("utf-8"))[:12]
+            if clean_glossary
+            else ""
+        )
 
         if not bypass_cache:
-            cached = self.cache.get(page_hash, target_lang, backend)
+            cached = self.cache.get(page_hash, target_lang, backend, glossary_hash=glossary_hash)
             if cached is not None:
                 return cached
 
@@ -144,11 +151,14 @@ class KomaLensPipeline:
         )
         inpaint_ms = round((time.perf_counter() - t2) * 1000.0, 2)
 
-        # Stage 4: Context-aware full-page translation
+        # Stage 4: Context-aware full-page translation with optional Character Name Glossary
         t3 = time.perf_counter()
         ja_lines = [o.text for o in ocr_outputs]
         translated_lines, backend_used = self.translator.translate_script(
-            ja_lines, target_lang=target_lang, requested_backend=backend
+            ja_lines,
+            target_lang=target_lang,
+            requested_backend=backend,
+            glossary_text=clean_glossary or None,
         )
         translate_ms = round((time.perf_counter() - t3) * 1000.0, 2)
 
@@ -206,5 +216,5 @@ class KomaLensPipeline:
             for b in bubbles
         )
         if not has_offline_fallback:
-            self.cache.set(page_hash, target_lang, backend, response)
+            self.cache.set(page_hash, target_lang, backend, response, glossary_hash=glossary_hash)
         return response

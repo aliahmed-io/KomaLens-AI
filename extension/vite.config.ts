@@ -25,6 +25,7 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       input: {
+        landing: resolve(__dirname, "index.html"),
         popup: resolve(__dirname, "src/popup/index.html"),
         demo: resolve(__dirname, "src/demo/index.html"),
         background: resolve(__dirname, "src/background/serviceWorker.ts"),

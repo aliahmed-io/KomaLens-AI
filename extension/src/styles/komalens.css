@@ -1,16 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --kl-paper: #f8f5ee;
-  --kl-paper-recessed: #efece3;
-  --kl-paper-bright: #fdfbf7;
-  --kl-sumi: #141413;
-  --kl-sumi-muted: #52504b;
-  --kl-line: rgba(20, 20, 19, 0.14);
-  --kl-line-strong: rgba(20, 20, 19, 0.38);
-  --kl-hatch: rgba(20, 20, 19, 0.032);
-  --kl-hanko: #d93829;
-  --kl-hanko-hover: #b92d20;
+  --kl-obsidian: #0c0c0b;
+  --kl-charcoal: #161614;
+  --kl-ivory: #f5f0e6;
+  --kl-ivory-recessed: #eae4d7;
+  --kl-ivory-bright: #fbf8f2;
+  --kl-ash-dark: #9b9589;
+  --kl-ash-light: #5a554c;
+  --kl-rule-dark: rgba(245, 240, 230, 0.11);
+  --kl-rail-dark: rgba(245, 240, 230, 0.18);
+  --kl-rule-light: rgba(12, 12, 11, 0.14);
+  --kl-bracket-light: rgba(12, 12, 11, 0.36);
+  --kl-bracket-dark: rgba(245, 240, 230, 0.34);
+  --kl-hatch-light: rgba(12, 12, 11, 0.028);
+  --kl-hatch-dark: rgba(245, 240, 230, 0.025);
+  --kl-vermilion: #e23d28;
+  --kl-vermilion-hover: #c7321f;
   --kl-corner: 16px;
 }
 
@@ -22,62 +28,30 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--kl-sumi);
-  color: var(--kl-sumi);
+  background-color: var(--kl-obsidian);
+  color: var(--kl-ivory);
   font-family: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
-/* MengTo light-mode-paper-technical: dark sumi outer surround holding warm washi shell */
-.kl-outer-shell {
-  min-height: 100vh;
-  background-color: var(--kl-sumi);
-  padding: 16px;
-}
-
-.kl-paper-vessel {
-  max-width: 1440px;
-  margin: 0 auto;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      transparent 0 11px,
-      var(--kl-hatch) 11px 12px
-    ),
-    var(--kl-paper);
-  border: 1px solid rgba(248, 245, 238, 0.14);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
-}
-
-/* MengTo framed-grid-layout: 1px hairline + printmaker L-shaped corner registration marks */
-.kl-frame {
-  position: relative;
-  border: 1px solid var(--kl-line);
-  background: rgba(253, 251, 247, 0.72);
-}
-
-.kl-frame-brackets {
-  background:
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left top / var(--kl-corner) 1px no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left top / 1px var(--kl-corner) no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right top / var(--kl-corner) 1px no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right top / 1px var(--kl-corner) no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left bottom / var(--kl-corner) 1px no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left bottom / 1px var(--kl-corner) no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right bottom / var(--kl-corner) 1px no-repeat,
-    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right bottom / 1px var(--kl-corner) no-repeat,
-    rgba(253, 251, 247, 0.78);
-}
-
-/* Authentic comic & Arabic RTL lettering typography */
-.kl-font-mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+/* Typography utilities */
+.kl-display-serif {
+  font-family: "Cormorant Garamond", "Shippori Mincho", Georgia, serif;
 }
 
 .kl-font-serif {
   font-family: "Shippori Mincho", Georgia, serif;
+}
+
+.kl-font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.kl-vertical-jp {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 0.22em;
 }
 
 .kl-bubble-latin {
@@ -93,17 +67,113 @@ body {
   letter-spacing: 0;
 }
 
+/* Editorial surfaces with subtle <0.03 architectural hatch */
+.kl-band-obsidian {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 13px,
+      var(--kl-hatch-dark) 13px 14px
+    ),
+    var(--kl-obsidian);
+  color: var(--kl-ivory);
+}
+
+.kl-band-ivory {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 13px,
+      var(--kl-hatch-light) 13px 14px
+    ),
+    var(--kl-ivory);
+  color: var(--kl-obsidian);
+}
+
+/* Printmaker L-bracket registration marks (dark & light variants) */
+.kl-brackets-dark {
+  background:
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) left top / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) left top / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) right top / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) right top / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) left bottom / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) left bottom / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) right bottom / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-dark), var(--kl-bracket-dark)) right bottom / 1px var(--kl-corner) no-repeat,
+    rgba(22, 22, 20, 0.86);
+}
+
+.kl-brackets-light {
+  background:
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) left top / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) left top / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) right top / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) right top / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) left bottom / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) left bottom / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) right bottom / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-bracket-light), var(--kl-bracket-light)) right bottom / 1px var(--kl-corner) no-repeat,
+    rgba(251, 248, 242, 0.85);
+}
+
+/* MengTo align-diagonal-guides: vertical edge rails + hollow 6px endpoint squares */
+.kl-guide-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--kl-rule-dark);
+  pointer-events: none;
+}
+
+.kl-guide-node {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 1px solid rgba(245, 240, 230, 0.38);
+  background: var(--kl-obsidian);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* MengTo staggered-word-reveal: accessible word-by-word rise */
+.kl-word-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.06em;
+  margin-bottom: -0.06em;
+}
+
+.kl-word-inner {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 28px, 0);
+  transition:
+    opacity 0.78s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.78s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--word-index, 0) * 0.055s);
+  will-change: opacity, transform;
+}
+
+.kl-word-visible .kl-word-inner {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
 /* Focus visibility — WCAG AA/AAA keyboard-first discipline */
+a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 [tabindex="0"]:focus-visible {
-  outline: 2px solid var(--kl-hanko);
+  outline: 2px solid var(--kl-vermilion);
   outline-offset: 2px;
 }
 
-/* GPU-composited bubble reveal animation respecting prefers-reduced-motion */
+/* GPU-composited bubble reveal animation */
 @keyframes kl-bubble-in {
   from {
     opacity: 0;
@@ -119,16 +189,35 @@ select:focus-visible,
   animation: kl-bubble-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .kl-bubble-revealed {
-    animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
+/* Continuous subtle scan pulse for hero demo plate */
+@keyframes kl-hero-scan {
+  0% {
+    transform: translateY(0%);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(100%);
+    opacity: 0;
   }
 }
 
-@media (max-width: 760px) {
-  .kl-outer-shell {
-    padding: 8px;
+.kl-hero-scanline {
+  animation: kl-hero-scan 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kl-word-inner,
+  .kl-bubble-revealed,
+  .kl-hero-scanline {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

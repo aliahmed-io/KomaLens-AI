@@ -5,7 +5,7 @@ import type {
   TranslatorBackend,
 } from "../types/komalens";
 
-export const DEFAULT_ENGINE_URL = "http://127.0.0.1:8765";
+export const DEFAULT_ENGINE_URL = "http://127.0.0.1:8787";
 
 export async function fetchEngineHealth(
   baseUrl: string = DEFAULT_ENGINE_URL,

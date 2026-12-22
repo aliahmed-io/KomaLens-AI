@@ -1,7 +1,8 @@
 """Stage 1: Speech-bubble & text-box detection.
 
-Primary model: Hugging Face `ogkalu/comic-text-and-bubble-detector` (when transformers/torch installed).
-Fallback: Fast, zero-dependency OpenCV adaptive speech-bubble contour detector that works 100% offline on CPU.
+Primary model: Hugging Face `ogkalu/comic-text-and-bubble-detector` (RT-DETR trained on manga/comics).
+Fallback: OpenCV adaptive bubble detector with `cv2.distanceTransform` core extraction
+so speech-bubble tails never pull bounding boxes off-center.
 """
 
 from __future__ import annotations
@@ -25,12 +26,12 @@ class DetectionResult:
 
 
 class BubbleDetector:
-    """Detects manga speech bubbles with HF model + OpenCV fallback."""
+    """Detects manga speech bubbles with HF RT-DETR model + tail-safe OpenCV fallback."""
 
     HF_MODEL_ID = "ogkalu/comic-text-and-bubble-detector"
 
     def __init__(self, prefer_hf: bool | None = None) -> None:
-        env_flag = os.getenv("KOMALENS_ENABLE_HF_DETECTOR", "0").strip() == "1"
+        env_flag = os.getenv("KOMALENS_ENABLE_HF_DETECTOR", "1").strip() != "0"
         self._prefer_hf = env_flag if prefer_hf is None else prefer_hf
         self._hf_model: Any = None
         self._hf_processor: Any = None
@@ -58,7 +59,7 @@ class BubbleDetector:
     def active_name(self) -> str:
         if self._hf_model is not None:
             return f"hf:{self.HF_MODEL_ID}"
-        return "opencv:adaptive-bubble-v1"
+        return "opencv:adaptive-bubble-v2"
 
     def detect(self, image_bgr: np.ndarray) -> DetectionResult:
         """Detect speech bubbles in a BGR image."""
@@ -68,7 +69,7 @@ class BubbleDetector:
                 return DetectionResult(boxes=hf_boxes, detector_name=self.active_name)
         return DetectionResult(
             boxes=self._detect_opencv(image_bgr),
-            detector_name="opencv:adaptive-bubble-v1",
+            detector_name="opencv:adaptive-bubble-v2",
         )
 
     def _detect_hf(self, image_bgr: np.ndarray) -> list[BoundingBox]:
@@ -84,37 +85,49 @@ class BubbleDetector:
         h, w = image_bgr.shape[:2]
         target_sizes = torch.tensor([[h, w]])
         results = self._hf_processor.post_process_object_detection(
-            outputs, threshold=0.45, target_sizes=target_sizes
+            outputs, threshold=0.50, target_sizes=target_sizes
         )[0]
 
-        boxes: list[BoundingBox] = []
-        for box in results["boxes"]:
+        id2label = getattr(self._hf_model.config, "id2label", {})
+        bubble_boxes: list[BoundingBox] = []
+        text_boxes: list[BoundingBox] = []
+
+        for box, label_id in zip(results["boxes"], results["labels"]):
             x1, y1, x2, y2 = [int(round(v.item())) for v in box]
             x1, y1 = max(0, x1), max(0, y1)
             x2, y2 = min(w, x2), min(h, y2)
             bw, bh = x2 - x1, y2 - y1
-            if bw >= 24 and bh >= 24:
-                boxes.append(BoundingBox(x=x1, y=y1, width=bw, height=bh))
-        return self._non_max_suppression(boxes)
+            if bw < 32 or bh < 32:
+                continue
+            label_name = str(id2label.get(int(label_id.item()), "")).lower()
+            bbox = BoundingBox(x=x1, y=y1, width=bw, height=bh)
+            if "bubble" in label_name:
+                bubble_boxes.append(bbox)
+            else:
+                text_boxes.append(bbox)
+
+        # Prefer speech bubbles; add standalone text boxes that aren't already inside a bubble
+        chosen = self._non_max_suppression(bubble_boxes, iou_threshold=0.35)
+        for tb in self._non_max_suppression(text_boxes, iou_threshold=0.35):
+            if not any(self._iou(tb, b) > 0.25 or self._contains(b, tb) for b in chosen):
+                chosen.append(tb)
+
+        return chosen
 
     def _detect_opencv(self, image_bgr: np.ndarray) -> list[BoundingBox]:
-        """Locate bright enclosed speech bubbles that contain dark ink text strokes."""
+        """Locate bright enclosed speech bubbles and lock onto their tail-free core."""
         h, w = image_bgr.shape[:2]
         page_area = float(h * w)
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
 
-        # Bright regions (speech bubble interiors are high-luminance white/cream)
-        _, bright_mask = cv2.threshold(gray, 228, 255, cv2.THRESH_BINARY)
-
-        # Close small gaps caused by text strokes inside bubbles without bridging panel borders
+        _, bright_mask = cv2.threshold(gray, 226, 255, cv2.THRESH_BINARY)
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         closed = cv2.morphologyEx(bright_mask, cv2.MORPH_CLOSE, kernel, iterations=2)
 
-        # Find external and nested contours so bubbles inside dark panels are captured
         contours, _ = cv2.findContours(closed, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
 
         candidates: list[BoundingBox] = []
-        min_area = max(1200.0, page_area * 0.004)
+        min_area = max(1200.0, page_area * 0.0035)
         max_area = page_area * 0.22
 
         for cnt in contours:
@@ -123,7 +136,6 @@ class BubbleDetector:
                 continue
 
             x, y, bw, bh = cv2.boundingRect(cnt)
-            # Exclude page margin strips and ultra-thin lines
             if bw < 38 or bh < 38:
                 continue
             aspect = bw / float(bh)
@@ -132,29 +144,38 @@ class BubbleDetector:
             if x <= 3 or y <= 3 or (x + bw) >= (w - 3) or (y + bh) >= (h - 3):
                 continue
 
-            # Measure compactness & solidity (bubbles are reasonably oval/rounded)
             hull = cv2.convexHull(cnt)
             hull_area = cv2.contourArea(hull)
-            if hull_area <= 0:
-                continue
-            solidity = area / hull_area
-            if solidity < 0.72:
+            if hull_area <= 0 or (area / hull_area) < 0.68:
                 continue
 
-            # Verify interior has dark ink strokes (actual dialogue) vs empty white background
+            # Trim speech-bubble tail via morphological opening on this contour's local mask
+            local_mask = np.zeros((bh, bw), dtype=np.uint8)
+            shifted = cnt - np.array([[[x, y]]])
+            cv2.drawContours(local_mask, [shifted], -1, 255, -1)
+
+            # Open with a kernel proportional to bubble size to detach thin pointy tails
+            trim_k = max(9, int(min(bw, bh) * 0.16) | 1)
+            open_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (trim_k, trim_k))
+            core_mask = cv2.morphologyEx(local_mask, cv2.MORPH_OPEN, open_kernel)
+
+            core_pts = cv2.findNonZero(core_mask)
+            if core_pts is not None:
+                cx, cy, cbw, cbh = cv2.boundingRect(core_pts)
+                if cbw >= 32 and cbh >= 32:
+                    x, y, bw, bh = x + cx, y + cy, cbw, cbh
+
             roi = gray[y : y + bh, x : x + bw]
-            # Shrink ROI slightly to avoid counting the bubble's own black outline
             pad_x = max(4, int(bw * 0.14))
             pad_y = max(4, int(bh * 0.14))
             inner = roi[pad_y : max(pad_y + 1, bh - pad_y), pad_x : max(pad_x + 1, bw - pad_x)]
             if inner.size == 0:
                 continue
 
-            dark_ratio = float(np.mean(inner < 135))
-            bright_ratio = float(np.mean(inner > 215))
+            dark_ratio = float(np.mean(inner < 140))
+            bright_ratio = float(np.mean(inner > 212))
 
-            # A real speech bubble has mostly bright interior (55-97%) with crisp dark lettering (1.5-38%)
-            if 0.015 <= dark_ratio <= 0.42 and bright_ratio >= 0.52:
+            if 0.012 <= dark_ratio <= 0.45 and bright_ratio >= 0.48:
                 candidates.append(BoundingBox(x=x, y=y, width=bw, height=bh))
 
         return self._non_max_suppression(candidates, iou_threshold=0.35)
@@ -166,7 +187,6 @@ class BubbleDetector:
         if len(boxes) <= 1:
             return boxes
 
-        # Prefer tighter interior boxes when nested, or larger non-overlapping boxes
         sorted_boxes = sorted(boxes, key=lambda b: b.width * b.height, reverse=True)
         kept: list[BoundingBox] = []
 

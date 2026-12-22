@@ -230,14 +230,14 @@ export function MangaStage({
                       height: `${height}px`,
                       opacity: revealedByScan ? 1 : 0,
                     }}
-                    className={`pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-full border bg-transparent px-2 text-center transition-opacity duration-200 ${
+                    className={`pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-lg border px-1.5 text-center transition-opacity duration-200 ${
                       revealedByScan ? "kl-bubble-revealed" : ""
                     } ${
                       isSelected
-                        ? "border-[#D93829] bg-[#D93829]/8"
+                        ? "border-dashed border-[#D93829]/80 bg-[#D93829]/5"
                         : isPeeking
-                          ? "border-[#141413]/45 bg-[#F8F5EE]/35"
-                          : "border-transparent hover:border-[#141413]/30"
+                          ? "border-[#141413]/35 bg-[#F8F5EE]/25"
+                          : "border-transparent hover:border-[#141413]/25"
                     }`}
                   >
                     <span
@@ -246,7 +246,7 @@ export function MangaStage({
                         fontSize: `${plan.fontSizePx}px`,
                         lineHeight: plan.lineHeight,
                       }}
-                      className={`block max-w-[82%] text-[#141413] ${
+                      className={`block max-w-[88%] text-[#141413] ${
                         plan.isArabic ? "kl-bubble-arabic" : "kl-bubble-latin"
                       }`}
                     >

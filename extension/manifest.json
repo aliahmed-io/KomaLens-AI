@@ -5,8 +5,8 @@
   "description": "100% free, local-first Japanese manga translator with live bubble inpainting, comic re-lettering, Arabic RTL, and hover-to-peek.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
-    "http://127.0.0.1:8765/*",
-    "http://localhost:8765/*",
+    "http://127.0.0.1:8787/*",
+    "http://localhost:8787/*",
     "<all_urls>"
   ],
   "action": {

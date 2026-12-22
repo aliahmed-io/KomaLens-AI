@@ -1,8 +1,8 @@
 """Stage 2: Japanese Manga OCR.
 
-Primary engine: `manga-ocr` (kha-white/manga-ocr, Apache-2.0) — handles vertical Japanese,
-furigana, and stylized comic fonts.
-Fallback: Deterministic demo-page script mapper when manga-ocr weights are not installed yet.
+Primary engine: `manga-ocr` (kha-white/manga-ocr, Apache-2.0) — enabled automatically
+whenever installed, handling vertical Japanese, furigana, and stylized comic fonts.
+Fallback: Deterministic demo-page script mapper when manga-ocr is not installed.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ class MangaOcrEngine:
     """Lazy-loading wrapper around kha-white/manga-ocr with offline fallback."""
 
     def __init__(self, prefer_manga_ocr: bool | None = None) -> None:
-        env_flag = os.getenv("KOMALENS_ENABLE_MANGA_OCR", "0").strip() == "1"
+        env_flag = os.getenv("KOMALENS_ENABLE_MANGA_OCR", "1").strip() != "0"
         self._prefer_manga_ocr = env_flag if prefer_manga_ocr is None else prefer_manga_ocr
         self._ocr: Any = None
         self._attempted = False
@@ -71,21 +71,23 @@ class MangaOcrEngine:
                 crop = image_bgr[box.y : box.y + box.height, box.x : box.x + box.width]
                 pil_crop = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
                 raw_text = str(self._ocr(pil_crop)).strip()
+                # Confidence based on non-empty recognition + crop ink contrast
+                gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+                contrast = float(np.std(gray)) / 128.0
+                conf = round(min(0.99, max(0.72, 0.85 + contrast * 0.12)), 2) if raw_text else 0.4
                 outputs.append(
                     OcrOutput(
                         text=raw_text or "…",
-                        confidence=0.94 if raw_text else 0.55,
+                        confidence=conf,
                         is_vertical=box.height >= box.width * 0.85,
                     )
                 )
             return outputs, self.active_name
 
-        # Offline demo-script recognition (guarantees crisp Japanese for bundled demo pages)
         script = self._select_demo_script(page_hint)
         outputs = []
         for idx, box in enumerate(boxes):
             ja_text = script[idx % len(script)]
-            # Confidence reflects actual ink clarity inside the detected bubble
             crop = image_bgr[box.y : box.y + box.height, box.x : box.x + box.width]
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
             contrast = float(np.std(gray)) / 128.0

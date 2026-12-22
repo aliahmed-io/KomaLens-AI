@@ -1,12 +1,10 @@
 """Stage 4: Context-aware Japanese -> EN / AR / FR / ES translator.
 
-Translates all bubbles on a manga page together as a numbered dialogue script so
-pronouns, speaker tone, and continuity stay natural across panels.
-
 Backends (100% free, zero paid API keys):
-1. `ollama` — Local Ollama server (default model: `qwen2.5:7b`, configurable via KOMALENS_OLLAMA_MODEL)
-2. `nllb`   — Local Hugging Face `facebook/nllb-200-distilled-600M` (if installed)
-3. `demo-cache` — Instant offline curated localization dictionary (zero Wi-Fi guarantee)
+1. `ollama` — Local Ollama server (default: `qwen2.5:7b`)
+2. `deep-translator` — Free zero-key neural translation for arbitrary real Japanese manga pages
+3. `nllb` — Local Hugging Face `facebook/nllb-200-distilled-600M` (optional offline)
+4. `demo-cache` — Instant offline curated localization dictionary
 """
 
 from __future__ import annotations
@@ -46,7 +44,7 @@ class TranslatedLine:
 
 
 class ContextTranslator:
-    """Context-aware manga dialogue translator with automatic local fallback."""
+    """Context-aware manga dialogue translator with automatic free fallback chain."""
 
     def __init__(
         self,
@@ -61,7 +59,7 @@ class ContextTranslator:
     def is_ollama_available(self) -> bool:
         """Check whether a local Ollama server is reachable."""
         try:
-            with httpx.Client(timeout=1.2) as client:
+            with httpx.Client(timeout=0.8) as client:
                 resp = client.get(f"{self.ollama_url}/api/tags")
                 return resp.status_code == 200
         except Exception:
@@ -73,7 +71,7 @@ class ContextTranslator:
         target_lang: TargetLanguage,
         requested_backend: TranslatorBackend = "auto",
     ) -> tuple[list[TranslatedLine], str]:
-        """Translate a full page's dialogue lines with cross-panel context."""
+        """Translate a full page's dialogue lines."""
         if not ja_lines:
             return [], "noop"
 
@@ -84,16 +82,63 @@ class ContextTranslator:
             ollama_result = self._try_translate_ollama(ja_lines, target_lang)
             if ollama_result is not None:
                 return ollama_result, f"ollama:{self.ollama_model}"
-            if requested_backend == "ollama":
-                # Graceful fallback instead of crashing live demo
-                return self._translate_demo_cache(ja_lines, target_lang), "demo-cache (ollama-offline)"
 
         if requested_backend in ("auto", "nllb"):
             nllb_result = self._try_translate_nllb(ja_lines, target_lang)
             if nllb_result is not None:
                 return nllb_result, "nllb:facebook/nllb-200-distilled-600M"
 
+        # Free zero-key neural translator for arbitrary real Japanese manga pages
+        if requested_backend in ("auto", "ollama"):
+            free_result = self._try_translate_free(ja_lines, target_lang)
+            if free_result is not None:
+                return free_result, "free-neural:ja-to-" + target_lang
+
         return self._translate_demo_cache(ja_lines, target_lang), "demo-cache"
+
+    def _try_translate_free(
+        self, ja_lines: list[str], target_lang: TargetLanguage
+    ) -> list[TranslatedLine] | None:
+        """Translate all bubbles on the page in a single batched zero-key request."""
+        try:
+            # Join all bubbles with a unique newline separator so 20 bubbles = 1 request
+            cleaned_lines = [line.strip() or "…" for line in ja_lines]
+            joined = "\n".join(cleaned_lines)
+
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params={
+                        "client": "gtx",
+                        "sl": "ja",
+                        "tl": target_lang,
+                        "dt": "t",
+                        "q": joined,
+                    },
+                )
+                if resp.status_code != 200:
+                    return None
+                payload = resp.json()
+                full_translated = "".join(
+                    str(seg[0]) for seg in payload[0] if isinstance(seg, list) and seg and seg[0]
+                )
+
+            split_lines = [ln.strip() for ln in full_translated.split("\n")]
+            results: list[TranslatedLine] = []
+            for idx, orig in enumerate(cleaned_lines):
+                tr = split_lines[idx] if idx < len(split_lines) and split_lines[idx] else orig
+                # Clean spaced punctuation artifacts like "! !" -> "!!" or "? !" -> "?!"
+                tr = re.sub(r"\s+([!?.,:;])", r"\1", tr)
+                tr = re.sub(r"([!?])\s+([!?])", r"\1\2", tr)
+                results.append(
+                    TranslatedLine(
+                        translated_text=tr,
+                        literal_note=f"Live neural translation from manga-ocr: {orig}",
+                    )
+                )
+            return results
+        except Exception:
+            return None
 
     def _try_translate_ollama(
         self, ja_lines: list[str], target_lang: TargetLanguage
@@ -203,17 +248,16 @@ class ContextTranslator:
                     )
                 )
             else:
-                # Honest fallback for unknown custom uploads when Ollama/NLLB are offline
                 fallback_prefix = {
-                    "en": "[Local LLM offline] ",
-                    "ar": "[النموذج المحلي غير متصل] ",
-                    "fr": "[LLM local hors ligne] ",
-                    "es": "[LLM local desconectado] ",
+                    "en": "[Offline] ",
+                    "ar": "[غير متصل] ",
+                    "fr": "[Hors ligne] ",
+                    "es": "[Sin conexión] ",
                 }[target_lang]
                 results.append(
                     TranslatedLine(
                         translated_text=f"{fallback_prefix}{line}",
-                        literal_note="Start Ollama (qwen2.5:7b) or enable NLLB-200 for arbitrary Japanese pages.",
+                        literal_note="Connect internet or start local Ollama (qwen2.5:7b) for uncached lines.",
                     )
                 )
         return results

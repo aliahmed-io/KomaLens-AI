@@ -1,0 +1,175 @@
+"""4-stage KomaLens-AI pipeline orchestrator with authentic manga RTL reading order."""
+
+from __future__ import annotations
+
+import time
+from typing import Sequence
+
+import cv2
+import numpy as np
+
+from app.cache import TranslationCache
+from app.pipeline.detector import BubbleDetector
+from app.pipeline.inpainter import BubbleInpainter
+from app.pipeline.ocr import MangaOcrEngine
+from app.pipeline.translator import ContextTranslator
+from app.schemas import (
+    BoundingBox,
+    BubbleResult,
+    PipelineTimings,
+    TargetLanguage,
+    TranslatePageResponse,
+    TranslatorBackend,
+)
+
+
+def sort_manga_reading_order(
+    boxes: Sequence[BoundingBox],
+    row_band_ratio: float = 0.22,
+) -> list[BoundingBox]:
+    """Sort speech bubbles in authentic Japanese manga reading order:
+    top-to-bottom across horizontal panel bands, and right-to-left within each band.
+    """
+    if len(boxes) <= 1:
+        return list(boxes)
+
+    # Estimate page height span from boxes to cluster panels into vertical bands
+    max_bottom = max(b.y + b.height for b in boxes)
+    min_top = min(b.y for b in boxes)
+    span = max(1, max_bottom - min_top)
+    band_tolerance = max(60.0, span * row_band_ratio)
+
+    # First sort top-to-bottom by center Y to group into panel rows
+    by_top = sorted(boxes, key=lambda b: b.y + b.height * 0.5)
+    bands: list[list[BoundingBox]] = []
+
+    for box in by_top:
+        center_y = box.y + box.height * 0.5
+        if not bands:
+            bands.append([box])
+            continue
+        band_anchor_y = sum(b.y + b.height * 0.5 for b in bands[-1]) / len(bands[-1])
+        if abs(center_y - band_anchor_y) <= band_tolerance:
+            bands[-1].append(box)
+        else:
+            bands.append([box])
+
+    # Within each panel band, read right-to-left (highest right edge / center X first)
+    ordered: list[BoundingBox] = []
+    for band in bands:
+        band.sort(key=lambda b: -(b.x + b.width * 0.5))
+        ordered.extend(band)
+    return ordered
+
+
+class KomaLensPipeline:
+    """Coordinates Detection -> OCR -> Inpainting -> Context Translation with SHA-256 caching."""
+
+    def __init__(
+        self,
+        detector: BubbleDetector | None = None,
+        ocr_engine: MangaOcrEngine | None = None,
+        inpainter: BubbleInpainter | None = None,
+        translator: ContextTranslator | None = None,
+        cache: TranslationCache | None = None,
+    ) -> None:
+        self.detector = detector or BubbleDetector()
+        self.ocr_engine = ocr_engine or MangaOcrEngine()
+        self.inpainter = inpainter or BubbleInpainter()
+        self.translator = translator or ContextTranslator()
+        self.cache = cache or TranslationCache()
+
+    def translate_page(
+        self,
+        image_bytes: bytes,
+        target_lang: TargetLanguage = "en",
+        backend: TranslatorBackend = "auto",
+        page_hint: str | None = None,
+        bypass_cache: bool = False,
+    ) -> TranslatePageResponse:
+        """Execute full 4-stage pipeline on raw image bytes."""
+        total_start = time.perf_counter()
+        page_hash = self.cache.compute_page_hash(image_bytes)
+
+        if not bypass_cache:
+            cached = self.cache.get(page_hash, target_lang, backend)
+            if cached is not None:
+                return cached
+
+        np_buf = np.frombuffer(image_bytes, dtype=np.uint8)
+        image_bgr = cv2.imdecode(np_buf, cv2.IMREAD_COLOR)
+        if image_bgr is None:
+            raise ValueError("Uploaded bytes could not be decoded as a valid image")
+
+        img_h, img_w = image_bgr.shape[:2]
+
+        # Stage 1: Speech-bubble detection + authentic manga RTL reading order
+        t0 = time.perf_counter()
+        detection = self.detector.detect(image_bgr)
+        ordered_boxes = sort_manga_reading_order(detection.boxes)
+        detect_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        # Stage 2: Japanese Manga OCR
+        t1 = time.perf_counter()
+        ocr_outputs, ocr_used = self.ocr_engine.recognize_bubbles(
+            image_bgr, ordered_boxes, page_hint=page_hint
+        )
+        ocr_ms = round((time.perf_counter() - t1) * 1000.0, 2)
+
+        # Stage 3: OpenCV bubble text inpainting
+        t2 = time.perf_counter()
+        inpaint_res = self.inpainter.clean_page(image_bgr, ordered_boxes)
+        inpaint_ms = round((time.perf_counter() - t2) * 1000.0, 2)
+
+        # Stage 4: Context-aware full-page translation
+        t3 = time.perf_counter()
+        ja_lines = [o.text for o in ocr_outputs]
+        translated_lines, backend_used = self.translator.translate_script(
+            ja_lines, target_lang=target_lang, requested_backend=backend
+        )
+        translate_ms = round((time.perf_counter() - t3) * 1000.0, 2)
+
+        direction = "rtl" if target_lang == "ar" else "ltr"
+        bubbles: list[BubbleResult] = []
+        for idx, (box, ocr_out, tr_out, fill_hex) in enumerate(
+            zip(ordered_boxes, ocr_outputs, translated_lines, inpaint_res.bubble_fills),
+            start=1,
+        ):
+            bubbles.append(
+                BubbleResult(
+                    id=f"b-{idx:02d}",
+                    reading_order=idx,
+                    bbox=box,
+                    original_ja=ocr_out.text,
+                    translated_text=tr_out.translated_text,
+                    literal_note=tr_out.literal_note,
+                    ocr_confidence=ocr_out.confidence,
+                    direction=direction,
+                    background_hex=fill_hex,
+                    is_vertical_source=ocr_out.is_vertical,
+                )
+            )
+
+        total_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
+        response = TranslatePageResponse(
+            page_hash=page_hash,
+            target_lang=target_lang,
+            backend_used=backend_used,
+            detector_used=detection.detector_name,
+            ocr_used=ocr_used,
+            cache_hit=False,
+            image_width=img_w,
+            image_height=img_h,
+            cleaned_image_data_url=inpaint_res.data_url,
+            bubbles=bubbles,
+            timings=PipelineTimings(
+                detect_ms=detect_ms,
+                ocr_ms=ocr_ms,
+                inpaint_ms=inpaint_ms,
+                translate_ms=translate_ms,
+                total_ms=total_ms,
+            ),
+        )
+
+        self.cache.set(page_hash, target_lang, backend, response)
+        return response

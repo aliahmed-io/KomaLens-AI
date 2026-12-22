@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+:root {
+  --kl-paper: #f8f5ee;
+  --kl-paper-recessed: #efece3;
+  --kl-paper-bright: #fdfbf7;
+  --kl-sumi: #141413;
+  --kl-sumi-muted: #52504b;
+  --kl-line: rgba(20, 20, 19, 0.14);
+  --kl-line-strong: rgba(20, 20, 19, 0.38);
+  --kl-hatch: rgba(20, 20, 19, 0.032);
+  --kl-hanko: #d93829;
+  --kl-hanko-hover: #b92d20;
+  --kl-corner: 16px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--kl-sumi);
+  color: var(--kl-sumi);
+  font-family: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* MengTo light-mode-paper-technical: dark sumi outer surround holding warm washi shell */
+.kl-outer-shell {
+  min-height: 100vh;
+  background-color: var(--kl-sumi);
+  padding: 16px;
+}
+
+.kl-paper-vessel {
+  max-width: 1440px;
+  margin: 0 auto;
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 11px,
+      var(--kl-hatch) 11px 12px
+    ),
+    var(--kl-paper);
+  border: 1px solid rgba(248, 245, 238, 0.14);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
+/* MengTo framed-grid-layout: 1px hairline + printmaker L-shaped corner registration marks */
+.kl-frame {
+  position: relative;
+  border: 1px solid var(--kl-line);
+  background: rgba(253, 251, 247, 0.72);
+}
+
+.kl-frame-brackets {
+  background:
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left top / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left top / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right top / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right top / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left bottom / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) left bottom / 1px var(--kl-corner) no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right bottom / var(--kl-corner) 1px no-repeat,
+    linear-gradient(var(--kl-line-strong), var(--kl-line-strong)) right bottom / 1px var(--kl-corner) no-repeat,
+    rgba(253, 251, 247, 0.78);
+}
+
+/* Authentic comic & Arabic RTL lettering typography */
+.kl-font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.kl-font-serif {
+  font-family: "Shippori Mincho", Georgia, serif;
+}
+
+.kl-bubble-latin {
+  font-family: "Comic Neue", "Trebuchet MS", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.015em;
+}
+
+.kl-bubble-arabic {
+  font-family: "Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Focus visibility — WCAG AA/AAA keyboard-first discipline */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex="0"]:focus-visible {
+  outline: 2px solid var(--kl-hanko);
+  outline-offset: 2px;
+}
+
+/* GPU-composited bubble reveal animation respecting prefers-reduced-motion */
+@keyframes kl-bubble-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.kl-bubble-revealed {
+  animation: kl-bubble-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kl-bubble-revealed {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .kl-outer-shell {
+    padding: 8px;
+  }
+}

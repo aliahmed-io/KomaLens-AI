@@ -1,0 +1,8 @@
+# Optional full open-source ML weights (100% free, runs locally offline after first download)
+# Install with: pip install -r requirements-ml.txt
+manga-ocr>=0.1.14
+transformers>=4.45.0
+torch>=2.3.0
+sentencepiece>=0.2.0
+huggingface-hub>=0.25.0
+onnxruntime>=1.19.0

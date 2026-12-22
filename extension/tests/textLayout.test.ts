@@ -3,10 +3,27 @@ import { evaluateScanPose } from "../src/lib/scanClock";
 import {
   fitTextInBubble,
   resolveDirection,
+  resolveFontFamily,
   wrapBalancedLines,
 } from "../src/lib/textLayout";
 
 describe("textLayout — comic lettering & Arabic RTL engine", () => {
+  it("resolves comic, wild, editorial, and Arabic font presets cleanly", () => {
+    expect(resolveFontFamily("comic", false)).toContain("Comic Neue");
+    expect(resolveFontFamily("wild", false)).toContain("Bangers");
+    expect(resolveFontFamily("editorial", false)).toContain("Space Grotesk");
+    expect(resolveFontFamily("arabic-cairo", true)).toContain("Cairo");
+    expect(resolveFontFamily("arabic-tajawal", true)).toContain("Tajawal");
+  });
+
+  it("scales bubble font size up and down with fontScale multiplier", () => {
+    const base = fitTextInBubble("Whoa, nice!", 180, 140, "en", 1.0);
+    const smaller = fitTextInBubble("Whoa, nice!", 180, 140, "en", 0.75);
+    const larger = fitTextInBubble("Whoa, nice!", 180, 140, "en", 1.3);
+    expect(smaller.fontSizePx).toBeLessThan(base.fontSizePx);
+    expect(larger.fontSizePx).toBeGreaterThan(base.fontSizePx);
+  });
+
   it("detects RTL direction for Arabic target language or Arabic script", () => {
     expect(resolveDirection("ar", "مرحبا")).toBe("rtl");
     expect(resolveDirection("en", "Hello world")).toBe("ltr");

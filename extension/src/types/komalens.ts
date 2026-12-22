@@ -3,6 +3,7 @@ export type TranslatorBackend = "auto" | "ollama" | "nllb" | "demo-cache";
 export type TextDirection = "ltr" | "rtl";
 export type BubbleKind = "bubble" | "text_free";
 export type ViewMode = "translated" | "wipe" | "original";
+export type FontPreset = "comic" | "wild" | "editorial" | "arabic-cairo" | "arabic-tajawal";
 
 export interface BoundingBox {
   x: number;
@@ -57,6 +58,28 @@ export interface HealthResponse {
   ollama_model: string;
   cache_entries: number;
   offline_ready: boolean;
+}
+
+export interface ExtractedArchivePage {
+  filename: string;
+  data_url: string;
+  width: number;
+  height: number;
+}
+
+export interface ArchiveExtractResponse {
+  archive_name: string;
+  page_count: number;
+  pages: ExtractedArchivePage[];
+}
+
+export interface ReaderSettings {
+  targetLang: TargetLanguage;
+  backend: TranslatorBackend;
+  fontPreset: FontPreset;
+  fontScale: number;
+  glossary: string;
+  autoScroll: boolean;
 }
 
 export interface SampleMangaPage {

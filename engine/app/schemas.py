@@ -78,3 +78,20 @@ class HealthResponse(BaseModel):
     ollama_model: str
     cache_entries: int
     offline_ready: bool
+
+
+class ExtractedPageSchema(BaseModel):
+    """Single page extracted from a CBZ/ZIP/PDF manga chapter."""
+
+    filename: str
+    data_url: str
+    width: int = Field(..., gt=0)
+    height: int = Field(..., gt=0)
+
+
+class ArchiveExtractResponse(BaseModel):
+    """Response returned by POST /api/extract-archive."""
+
+    archive_name: str
+    page_count: int = Field(..., ge=1)
+    pages: list[ExtractedPageSchema]

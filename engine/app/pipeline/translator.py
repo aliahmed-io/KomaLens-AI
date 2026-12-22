@@ -65,36 +65,102 @@ class ContextTranslator:
         except Exception:
             return False
 
+    @staticmethod
+    def parse_glossary(glossary_text: str | None) -> list[tuple[str, str, str]]:
+        """Parse glossary lines of form '晴山空 = Sora Harayama (he/him)' into (ja, target, note)."""
+        if not glossary_text:
+            return []
+        entries: list[tuple[str, str, str]] = []
+        for raw_line in glossary_text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            sep = "=" if "=" in line else ("->" if "->" in line else None)
+            if not sep:
+                continue
+            left, right = line.split(sep, 1)
+            ja_term = left.strip()
+            right = right.strip()
+            if not ja_term or not right:
+                continue
+            note_match = re.search(r"\(([^)]+)\)\s*$", right)
+            note = note_match.group(1).strip() if note_match else ""
+            target_term = re.sub(r"\s*\([^)]+\)\s*$", "", right).strip()
+            if target_term:
+                entries.append((ja_term, target_term, note))
+        return entries
+
     def translate_script(
         self,
         ja_lines: list[str],
         target_lang: TargetLanguage,
         requested_backend: TranslatorBackend = "auto",
+        glossary_text: str | None = None,
     ) -> tuple[list[TranslatedLine], str]:
-        """Translate a full page's dialogue lines."""
+        """Translate a full page's dialogue lines with optional character glossary."""
         if not ja_lines:
             return [], "noop"
+
+        glossary = self.parse_glossary(glossary_text)
 
         if requested_backend == "demo-cache":
             return self._translate_demo_cache(ja_lines, target_lang), "demo-cache"
 
         if requested_backend in ("auto", "ollama"):
-            ollama_result = self._try_translate_ollama(ja_lines, target_lang)
+            ollama_result = self._try_translate_ollama(ja_lines, target_lang, glossary)
             if ollama_result is not None:
                 return ollama_result, f"ollama:{self.ollama_model}"
 
-        if requested_backend in ("auto", "nllb"):
-            nllb_result = self._try_translate_nllb(ja_lines, target_lang)
-            if nllb_result is not None:
-                return nllb_result, "nllb:facebook/nllb-200-distilled-600M"
+        # Substitute exact Japanese glossary names with stable placeholder tokens before neural MT
+        # so GTX / MyMemory / NLLB never corrupt character names!
+        prep_lines, token_maps = self._protect_glossary_terms(ja_lines, glossary)
 
-        # Free zero-key neural translator for arbitrary real Japanese manga pages
+        if requested_backend in ("auto", "nllb"):
+            nllb_result = self._try_translate_nllb(prep_lines, target_lang)
+            if nllb_result is not None:
+                return self._restore_glossary_terms(nllb_result, token_maps), "nllb:facebook/nllb-200-distilled-600M"
+
         if requested_backend in ("auto", "ollama"):
-            free_result = self._try_translate_free(ja_lines, target_lang)
+            free_result = self._try_translate_free(prep_lines, target_lang)
             if free_result is not None:
-                return free_result, "free-neural:ja-to-" + target_lang
+                return self._restore_glossary_terms(free_result, token_maps), "free-neural:ja-to-" + target_lang
 
         return self._translate_demo_cache(ja_lines, target_lang), "demo-cache"
+
+    @staticmethod
+    def _protect_glossary_terms(
+        ja_lines: list[str],
+        glossary: list[tuple[str, str, str]],
+    ) -> tuple[list[str], list[dict[str, str]]]:
+        if not glossary:
+            return ja_lines, [{} for _ in ja_lines]
+        sorted_g = sorted(glossary, key=lambda item: len(item[0]), reverse=True)
+        out_lines: list[str] = []
+        maps: list[dict[str, str]] = []
+        for line in ja_lines:
+            cur = line
+            line_map: dict[str, str] = {}
+            for idx, (ja_term, target_term, _note) in enumerate(sorted_g):
+                if ja_term in cur:
+                    token = f"KLNAME{idx}X"
+                    cur = cur.replace(ja_term, token)
+                    line_map[token] = target_term
+            out_lines.append(cur)
+            maps.append(line_map)
+        return out_lines, maps
+
+    @staticmethod
+    def _restore_glossary_terms(
+        lines: list[TranslatedLine],
+        token_maps: list[dict[str, str]],
+    ) -> list[TranslatedLine]:
+        restored: list[TranslatedLine] = []
+        for tr_line, line_map in zip(lines, token_maps):
+            text = tr_line.translated_text
+            for token, target_term in line_map.items():
+                text = re.sub(re.escape(token), target_term, text, flags=re.IGNORECASE)
+            restored.append(TranslatedLine(translated_text=text, literal_note=tr_line.literal_note))
+        return restored
 
     def _try_translate_free(
         self, ja_lines: list[str], target_lang: TargetLanguage
@@ -258,14 +324,26 @@ class ContextTranslator:
             return None
 
     def _try_translate_ollama(
-        self, ja_lines: list[str], target_lang: TargetLanguage
+        self,
+        ja_lines: list[str],
+        target_lang: TargetLanguage,
+        glossary: list[tuple[str, str, str]] | None = None,
     ) -> list[TranslatedLine] | None:
         numbered = "\n".join(f"{i + 1}. {line}" for i, line in enumerate(ja_lines))
         lang_desc = LANGUAGE_NAMES[target_lang]
+        glossary_block = ""
+        if glossary:
+            rules = "\n".join(
+                f"- {ja} => {tgt}" + (f" ({note})" if note else "")
+                for ja, tgt, note in glossary
+            )
+            glossary_block = f"Character Name & Pronoun Glossary (ALWAYS obey strictly):\n{rules}\n"
+
         prompt = (
             "You are a professional manga letterer and literary translator.\n"
             f"Translate this sequential manga page dialogue from Japanese into concise, punchy {lang_desc} "
             "that fits inside speech bubbles while preserving pronouns and tone across panels.\n"
+            f"{glossary_block}"
             'Return ONLY valid JSON: {"items": [{"translation": "...", "note": "short literal nuance"}]}\n'
             f"Dialogue lines ({len(ja_lines)} total, in reading order):\n{numbered}"
         )

@@ -25,8 +25,14 @@ class TranslationCache:
         return hashlib.sha256(image_bytes).hexdigest()
 
     @staticmethod
-    def _make_key(page_hash: str, target_lang: TargetLanguage, backend: str) -> str:
-        return f"{page_hash}_{target_lang}_{backend}"
+    def _make_key(
+        page_hash: str,
+        target_lang: TargetLanguage,
+        backend: str,
+        glossary_hash: str = "",
+    ) -> str:
+        suffix = f"_{glossary_hash}" if glossary_hash else ""
+        return f"{page_hash}_{target_lang}_{backend}{suffix}"
 
     def _disk_path(self, key: str) -> Path:
         return self._cache_dir / f"{key}.json"
@@ -36,9 +42,10 @@ class TranslationCache:
         page_hash: str,
         target_lang: TargetLanguage,
         backend: str,
+        glossary_hash: str = "",
     ) -> Optional[TranslatePageResponse]:
         """Look up cached translation in memory first, then disk."""
-        key = self._make_key(page_hash, target_lang, backend)
+        key = self._make_key(page_hash, target_lang, backend, glossary_hash)
         cached = self._memory.get(key)
         if cached is not None:
             return cached.model_copy(update={"cache_hit": True})
@@ -61,9 +68,10 @@ class TranslationCache:
         target_lang: TargetLanguage,
         backend: str,
         response: TranslatePageResponse,
+        glossary_hash: str = "",
     ) -> None:
         """Persist response to both memory and disk."""
-        key = self._make_key(page_hash, target_lang, backend)
+        key = self._make_key(page_hash, target_lang, backend, glossary_hash)
         stored = response.model_copy(update={"cache_hit": False})
         self._store_memory(key, stored)
         try:

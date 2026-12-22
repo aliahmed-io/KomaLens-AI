@@ -185,8 +185,9 @@ class BubbleDetector:
             children = bubble_to_texts[bi]
             if len(children) == 1:
                 tb = children[0]
-                # Single text block inside bubble: OCR & inpaint on tight tb, layout inside padded tb/bb
-                layout = self._blend_layout_box(tb, bb)
+                # Single text block inside bubble: OCR & inpaint on tight tb,
+                # layout dead-centered on the bubble interior's visual core!
+                layout = self._center_layout_in_bubble(image_bgr, tb, bb)
                 regions.append(
                     DetectedRegion(
                         text_bbox=tb,
@@ -212,7 +213,7 @@ class BubbleDetector:
                     DetectedRegion(
                         text_bbox=bb,
                         bubble_bbox=bb,
-                        layout_bbox=bb,
+                        layout_bbox=self._center_layout_in_bubble(image_bgr, bb, bb),
                         kind="bubble",
                     )
                 )
@@ -248,18 +249,90 @@ class BubbleDetector:
         return regions
 
     @staticmethod
-    def _blend_layout_box(text_box: BoundingBox, bubble_box: BoundingBox) -> BoundingBox:
-        """Compute clean layout area centered on text_box while using safe room from bubble_box."""
-        # Expand text_box gently within bubble_box without drifting into bubble tails
-        pad_x = max(6, int(text_box.width * 0.14))
-        pad_y = max(6, int(text_box.height * 0.12))
-        x1 = max(bubble_box.x + 2, text_box.x - pad_x)
-        y1 = max(bubble_box.y + 2, text_box.y - pad_y)
-        x2 = min(bubble_box.x + bubble_box.width - 2, text_box.x + text_box.width + pad_x)
-        y2 = min(bubble_box.y + bubble_box.height - 2, text_box.y + text_box.height + pad_y)
-        if x2 <= x1 + 12 or y2 <= y1 + 12:
-            return text_box
-        return BoundingBox(x=x1, y=y1, width=x2 - x1, height=y2 - y1)
+    def _center_layout_in_bubble(
+        image_bgr: np.ndarray,
+        text_box: BoundingBox,
+        bubble_box: BoundingBox,
+    ) -> BoundingBox:
+        """Compute a layout box dead-centered on the bubble interior's visual peak
+        (via cv2.distanceTransform, ignoring speech-bubble tails and asymmetric margins)."""
+        img_h, img_w = image_bgr.shape[:2]
+        roi = image_bgr[
+            bubble_box.y : min(img_h, bubble_box.y + bubble_box.height),
+            bubble_box.x : min(img_w, bubble_box.x + bubble_box.width),
+        ]
+        bh, bw = roi.shape[:2]
+        if bh < 16 or bw < 16:
+            return bubble_box
+
+        # Estimate interior color near text_box center in Lab space to mask the bubble interior
+        lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB).astype(np.float32)
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+        cy1, cy2 = int(bh * 0.25), max(int(bh * 0.25) + 1, int(bh * 0.75))
+        cx1, cx2 = int(bw * 0.25), max(int(bw * 0.25) + 1, int(bw * 0.75))
+        center_gray = gray[cy1:cy2, cx1:cx2]
+        center_lab = lab[cy1:cy2, cx1:cx2]
+        light = center_gray > 140
+        seed_lab = (
+            np.median(center_lab[light], axis=0).astype(np.float32)
+            if np.count_nonzero(light) > 15
+            else np.median(center_lab.reshape(-1, 3), axis=0).astype(np.float32)
+        )
+
+        similar = (np.linalg.norm(lab - seed_lab, axis=2) < 38.0).astype(np.uint8) * 255
+        close_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        interior = cv2.morphologyEx(similar, cv2.MORPH_CLOSE, close_k, iterations=2)
+
+        # Fill holes & take largest connected component (the speech bubble cavity)
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(interior, connectivity=8)
+        cavity = np.zeros((bh, bw), dtype=np.uint8)
+        if num_labels > 1:
+            largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+            comp = np.zeros((bh, bw), dtype=np.uint8)
+            comp[labels == largest] = 255
+            ext, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cv2.drawContours(cavity, ext, -1, 255, thickness=-1)
+        else:
+            cavity[:, :] = 255
+
+        # Distance transform finds the exact inscribed center (naturally ignores pointy tails!)
+        dist_map = cv2.distanceTransform(cavity, cv2.DIST_L2, 5)
+        _, max_val, _, max_loc = cv2.minMaxLoc(dist_map)
+
+        # Use the average of the distance-transform peak and cavity moments centroid for balanced centering
+        peak_x, peak_y = float(max_loc[0]), float(max_loc[1])
+        moments = cv2.moments(cavity)
+        if moments["m00"] > 0:
+            cent_x = moments["m10"] / moments["m00"]
+            cent_y = moments["m01"] / moments["m00"]
+            cx = 0.55 * peak_x + 0.45 * cent_x
+            cy = 0.55 * peak_y + 0.45 * cent_y
+        else:
+            cx, cy = bw * 0.5, bh * 0.5
+
+        # Measure horizontal & vertical span of the cavity passing through (cx, cy)
+        row_y = int(max(0, min(bh - 1, round(cy))))
+        col_x = int(max(0, min(bw - 1, round(cx))))
+        row_nz = np.where(cavity[row_y, :] > 0)[0]
+        col_nz = np.where(cavity[:, col_x] > 0)[0]
+
+        if len(row_nz) >= 16 and len(col_nz) >= 16 and max_val >= 8.0:
+            half_w = min(cx - float(row_nz[0]), float(row_nz[-1]) - cx)
+            half_h = min(cy - float(col_nz[0]), float(col_nz[-1]) - cy)
+            # Symmetric box around (cx, cy) bounded by cavity walls, at least as wide as text_box
+            final_w = max(int(round(half_w * 2.0)), min(bw, text_box.width))
+            final_h = max(int(round(half_h * 2.0)), min(bh, text_box.height))
+            final_w = min(bw, final_w)
+            final_h = min(bh, final_h)
+
+            x1 = int(round(bubble_box.x + cx - final_w / 2.0))
+            y1 = int(round(bubble_box.y + cy - final_h / 2.0))
+            x1 = max(bubble_box.x, min(bubble_box.x + bw - final_w, x1))
+            y1 = max(bubble_box.y, min(bubble_box.y + bh - final_h, y1))
+            if final_w >= 16 and final_h >= 16:
+                return BoundingBox(x=x1, y=y1, width=final_w, height=final_h)
+
+        return bubble_box
 
     @staticmethod
     def _pad_box(box: BoundingBox, pad: int, img_w: int, img_h: int) -> BoundingBox:

@@ -169,6 +169,33 @@ class BubbleInpainter:
         dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         mask = cv2.dilate(mask, dilate_k, iterations=1)
 
+        # CONTINUOUS-BORDER TOPOLOGICAL GUARD:
+        # Any dark connected component in `ring_roi` that touches the outer 2px perimeter
+        # of `ring_roi` (on non-page-clipped sides) is a speech-bubble outline or joined-bubble
+        # seam — NEVER interior text! Protect it so wavy cloud borders stay 100% crisp.
+        dark_ring = (ring_gray < 155).astype(np.uint8) * 255
+        n_dark, dark_labels, dark_stats, _ = cv2.connectedComponentsWithStats(dark_ring, connectivity=8)
+        border_outline = np.zeros((rh, rw), dtype=np.uint8)
+        for lbl in range(1, n_dark):
+            dx = int(dark_stats[lbl, cv2.CC_STAT_LEFT])
+            dy = int(dark_stats[lbl, cv2.CC_STAT_TOP])
+            dw = int(dark_stats[lbl, cv2.CC_STAT_WIDTH])
+            dh = int(dark_stats[lbl, cv2.CC_STAT_HEIGHT])
+            touches_ring_outer = (
+                (dx <= 1 and rx1 > 2)
+                or (dy <= 1 and ry1 > 2)
+                or (dx + dw >= rw - 1 and rx2 < img_w - 2)
+                or (dy + dh >= rh - 1 and ry2 < img_h - 2)
+            )
+            if touches_ring_outer:
+                border_outline[dark_labels == lbl] = 255
+
+        if np.any(border_outline > 0):
+            guard_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            border_outline = cv2.dilate(border_outline, guard_k, iterations=1)
+            local_guard = border_outline[(y1 - ry1) : (y2 - ry1), (x1 - rx1) : (x2 - rx1)]
+            mask[local_guard > 0] = 0
+
         if np.any(mask > 0):
             if ring_var < 14.0:
                 # Solid bubble (white, yellow, pink, cream, dark): spotless flat fill in exact bubble color

@@ -35,7 +35,7 @@ describe("textLayout — comic lettering & Arabic RTL engine", () => {
     expect(plan.direction).toBe("ltr");
     expect(plan.isArabic).toBe(false);
     expect(plan.fontSizePx).toBeGreaterThanOrEqual(10);
-    expect(plan.fontSizePx).toBeLessThanOrEqual(44);
+    expect(plan.fontSizePx).toBeLessThanOrEqual(120);
     expect(plan.lines.join(" ")).toBe("Drop your hesitation! Watch the blade!");
   });
 

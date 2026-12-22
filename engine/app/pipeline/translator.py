@@ -133,7 +133,7 @@ class ContextTranslator:
 
     @staticmethod
     def _lookup_short_interjection(ja_text: str, target_lang: TargetLanguage) -> str | None:
-        key = re.sub(r"[\s。、！？!?…．.ー〜～—―\-「」『』]", "", ja_text)
+        key = re.sub(r"[\s。、！？!?…．.ー〜～—―\-「」『』：:]", "", ja_text)
         mapping: dict[str, dict[TargetLanguage, str]] = {
             "うんうん": {"en": "Mm-hmm!", "ar": "أجل!", "fr": "Mm-hmm!", "es": "¡Ajá!"},
             "うん": {"en": "Yeah", "ar": "أجل", "fr": "Ouais", "es": "Sí"},

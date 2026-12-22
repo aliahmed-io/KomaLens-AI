@@ -146,3 +146,29 @@ def test_fastapi_health_and_translate_endpoints() -> None:
     assert len(body["bubbles"]) == 4
     assert body["bubbles"][0]["reading_order"] == 1
     assert body["timings"]["total_ms"] >= 0.0
+
+
+def test_inpainter_preserves_colored_yellow_bubble_fill() -> None:
+    """Yellow speech bubble with black ink must stay yellow, never turn into white blotches."""
+    img = np.full((300, 300, 3), 245, dtype=np.uint8)
+    # Draw yellow bubble (BGR: B=110, G=235, R=250) with black outline & dark text
+    cv2.ellipse(img, (150, 150), (95, 110), 0, 0, 360, (110, 235, 250), -1)
+    cv2.ellipse(img, (150, 150), (95, 110), 0, 0, 360, (20, 20, 20), 4)
+    cv2.rectangle(img, (130, 90), (170, 210), (15, 15, 15), -1)
+
+    inpainter = BubbleInpainter()
+    res = inpainter.clean_page(img, [BoundingBox(x=45, y=30, width=210, height=240)], kinds=["bubble"])
+    center_bgr = res.cleaned_bgr[150, 150]
+    # Center where black text stood must be restored to YELLOW (low B, high G, high R), NOT white!
+    assert int(center_bgr[2]) > 220  # R
+    assert int(center_bgr[1]) > 200  # G
+    assert int(center_bgr[0]) < 150  # B (white would be > 230!)
+
+
+def test_translator_strips_verbose_mymemory_dictionary_gloss() -> None:
+    raw = "/(INT) UH-HUH/SOUND INDICATING AGREEMENT/GRUNTING OR GROANING SOUND/"
+    cleaned = ContextTranslator._clean_punctuation(raw)
+    assert "SOUND INDICATING" not in cleaned
+    assert "/" not in cleaned
+    assert len(cleaned) <= 20
+

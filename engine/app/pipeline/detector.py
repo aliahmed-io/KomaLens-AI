@@ -1,32 +1,45 @@
 """Stage 1: Speech-bubble & text-box detection.
 
-Primary model: Hugging Face `ogkalu/comic-text-and-bubble-detector` (RT-DETR trained on manga/comics).
-Fallback: OpenCV adaptive bubble detector with `cv2.distanceTransform` core extraction
-so speech-bubble tails never pull bounding boxes off-center.
+Uses Hugging Face `ogkalu/comic-text-and-bubble-detector` (RT-DETR-v2) with its
+3 real class labels:
+  - 0: `bubble`       (dialogue/thought speech bubble container)
+  - 1: `text_bubble`  (text block inside a speech bubble)
+  - 2: `text_free`    (floating SFX / narration / handwritten text outside bubbles)
+
+Inspired by `ogkalu2/comic-translate` and `zyddnys/manga-image-translator`:
+- `text_bubble` boxes are matched to their enclosing `bubble` box.
+- `text_free` regions are kept separate so the inpainter uses tight stroke-only
+  Telea inpainting and the renderer applies a crisp comic white halo outline.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
 import numpy as np
 
-from app.schemas import BoundingBox
+from app.schemas import BoundingBox, BubbleKind
 
 
 @dataclass(frozen=True)
 class DetectionResult:
-    """Detected bounding boxes plus identifier of the active detector."""
+    """Detected bounding boxes, their region kind, and active detector name."""
 
     boxes: list[BoundingBox]
     detector_name: str
+    kinds: list[BubbleKind] = field(default_factory=list)
+
+    def kind_for(self, index: int) -> BubbleKind:
+        if index < len(self.kinds):
+            return self.kinds[index]
+        return "bubble"
 
 
 class BubbleDetector:
-    """Detects manga speech bubbles with HF RT-DETR model + tail-safe OpenCV fallback."""
+    """Detects manga speech bubbles and free-floating text with HF RT-DETR + OpenCV fallback."""
 
     HF_MODEL_ID = "ogkalu/comic-text-and-bubble-detector"
 
@@ -62,17 +75,23 @@ class BubbleDetector:
         return "opencv:adaptive-bubble-v2"
 
     def detect(self, image_bgr: np.ndarray) -> DetectionResult:
-        """Detect speech bubbles in a BGR image."""
+        """Detect speech bubbles and free-floating text in a BGR image."""
         if self._try_load_hf():
-            hf_boxes = self._detect_hf(image_bgr)
+            hf_boxes, hf_kinds = self._detect_hf(image_bgr)
             if hf_boxes:
-                return DetectionResult(boxes=hf_boxes, detector_name=self.active_name)
+                return DetectionResult(
+                    boxes=hf_boxes,
+                    detector_name=self.active_name,
+                    kinds=hf_kinds,
+                )
+        cv_boxes = self._detect_opencv(image_bgr)
         return DetectionResult(
-            boxes=self._detect_opencv(image_bgr),
+            boxes=cv_boxes,
             detector_name="opencv:adaptive-bubble-v2",
+            kinds=["bubble"] * len(cv_boxes),
         )
 
-    def _detect_hf(self, image_bgr: np.ndarray) -> list[BoundingBox]:
+    def _detect_hf(self, image_bgr: np.ndarray) -> tuple[list[BoundingBox], list[BubbleKind]]:
         import torch  # type: ignore
         from PIL import Image
 
@@ -85,34 +104,54 @@ class BubbleDetector:
         h, w = image_bgr.shape[:2]
         target_sizes = torch.tensor([[h, w]])
         results = self._hf_processor.post_process_object_detection(
-            outputs, threshold=0.50, target_sizes=target_sizes
+            outputs, threshold=0.45, target_sizes=target_sizes
         )[0]
 
         id2label = getattr(self._hf_model.config, "id2label", {})
         bubble_boxes: list[BoundingBox] = []
-        text_boxes: list[BoundingBox] = []
+        text_bubble_boxes: list[BoundingBox] = []
+        text_free_boxes: list[BoundingBox] = []
 
-        for box, label_id in zip(results["boxes"], results["labels"]):
+        for box, score, label_id in zip(results["boxes"], results["scores"], results["labels"]):
             x1, y1, x2, y2 = [int(round(v.item())) for v in box]
             x1, y1 = max(0, x1), max(0, y1)
             x2, y2 = min(w, x2), min(h, y2)
             bw, bh = x2 - x1, y2 - y1
-            if bw < 32 or bh < 32:
+            if bw < 28 or bh < 28:
                 continue
+
             label_name = str(id2label.get(int(label_id.item()), "")).lower()
+            conf = float(score.item())
             bbox = BoundingBox(x=x1, y=y1, width=bw, height=bh)
-            if "bubble" in label_name:
-                bubble_boxes.append(bbox)
-            else:
-                text_boxes.append(bbox)
 
-        # Prefer speech bubbles; add standalone text boxes that aren't already inside a bubble
-        chosen = self._non_max_suppression(bubble_boxes, iou_threshold=0.35)
-        for tb in self._non_max_suppression(text_boxes, iou_threshold=0.35):
-            if not any(self._iou(tb, b) > 0.25 or self._contains(b, tb) for b in chosen):
-                chosen.append(tb)
+            if label_name == "bubble":
+                if conf >= 0.48:
+                    bubble_boxes.append(bbox)
+            elif label_name == "text_bubble":
+                if conf >= 0.48:
+                    text_bubble_boxes.append(bbox)
+            elif label_name == "text_free":
+                # Keep higher-confidence free text (narration / large SFX) to avoid random art noise
+                if conf >= 0.56 and bw >= 42 and bh >= 42:
+                    text_free_boxes.append(bbox)
 
-        return chosen
+        kept_bubbles = self._non_max_suppression(bubble_boxes, iou_threshold=0.38)
+        chosen_boxes: list[BoundingBox] = list(kept_bubbles)
+        chosen_kinds: list[BubbleKind] = ["bubble"] * len(kept_bubbles)
+
+        # Add text_bubble boxes that weren't captured by an enclosing bubble
+        for tb in self._non_max_suppression(text_bubble_boxes, iou_threshold=0.35):
+            if not any(self._iou(tb, b) > 0.25 or self._contains(b, tb) for b in chosen_boxes):
+                chosen_boxes.append(tb)
+                chosen_kinds.append("bubble")
+
+        # Add distinct text_free regions (floating text/SFX outside any speech bubble)
+        for tf in self._non_max_suppression(text_free_boxes, iou_threshold=0.35):
+            if not any(self._iou(tf, b) > 0.20 or self._contains(b, tf) for b in chosen_boxes):
+                chosen_boxes.append(tf)
+                chosen_kinds.append("text_free")
+
+        return chosen_boxes, chosen_kinds
 
     def _detect_opencv(self, image_bgr: np.ndarray) -> list[BoundingBox]:
         """Locate bright enclosed speech bubbles and lock onto their tail-free core."""
@@ -154,7 +193,6 @@ class BubbleDetector:
             shifted = cnt - np.array([[[x, y]]])
             cv2.drawContours(local_mask, [shifted], -1, 255, -1)
 
-            # Open with a kernel proportional to bubble size to detach thin pointy tails
             trim_k = max(9, int(min(bw, bh) * 0.16) | 1)
             open_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (trim_k, trim_k))
             core_mask = cv2.morphologyEx(local_mask, cv2.MORPH_OPEN, open_kernel)

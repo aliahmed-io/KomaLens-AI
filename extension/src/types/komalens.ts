@@ -1,6 +1,7 @@
 export type TargetLanguage = "en" | "ar" | "fr" | "es";
 export type TranslatorBackend = "auto" | "ollama" | "nllb" | "demo-cache";
 export type TextDirection = "ltr" | "rtl";
+export type BubbleKind = "bubble" | "text_free";
 export type ViewMode = "translated" | "wipe" | "original";
 
 export interface BoundingBox {
@@ -13,6 +14,7 @@ export interface BoundingBox {
 export interface BubbleResult {
   id: string;
   reading_order: number;
+  kind?: BubbleKind;
   bbox: BoundingBox;
   original_ja: string;
   translated_text: string;
@@ -20,6 +22,7 @@ export interface BubbleResult {
   ocr_confidence: number;
   direction: TextDirection;
   background_hex: string;
+  text_color_hex?: string;
   is_vertical_source: boolean;
 }
 

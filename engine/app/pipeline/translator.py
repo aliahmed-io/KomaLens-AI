@@ -116,10 +116,40 @@ class ContextTranslator:
 
     @staticmethod
     def _clean_punctuation(text: str) -> str:
-        tr = re.sub(r"\s+([!?.,:;])", r"\1", text)
-        tr = re.sub(r"([!?])\s+([!?])", r"\1\2", tr)
-        tr = tr.replace("．．", "..").replace("．", ".")
-        return tr.strip()
+        t = text.strip()
+        # Strip MyMemory crowdsourced dictionary glosses like "/(INT) UH-HUH/SOUND INDICATING.../"
+        if "/" in t and ("(INT)" in t.upper() or "(N)" in t.upper() or "(V)" in t.upper() or t.startswith("/")):
+            parts = [
+                re.sub(r"^\([^)]*\)\s*", "", p).strip()
+                for p in t.split("/")
+                if p.strip()
+            ]
+            concise = [p for p in parts if p and len(p) <= 28 and "SOUND INDICATING" not in p.upper()]
+            t = concise[0] if concise else (parts[0] if parts else t)
+        t = re.sub(r"\s+([!?.,:;])", r"\1", t)
+        t = re.sub(r"([!?])\s+([!?])", r"\1\2", t)
+        t = t.replace("．．", "..").replace("．", ".")
+        return t.strip()
+
+    @staticmethod
+    def _lookup_short_interjection(ja_text: str, target_lang: TargetLanguage) -> str | None:
+        key = re.sub(r"[\s。、！？!?…．.ー〜～]", "", ja_text)
+        mapping: dict[str, dict[TargetLanguage, str]] = {
+            "うんうん": {"en": "Mm-hmm!", "ar": "أجل!", "fr": "Mm-hmm!", "es": "¡Ajá!"},
+            "うん": {"en": "Yeah", "ar": "أجل", "fr": "Ouais", "es": "Sí"},
+            "え": {"en": "Huh?", "ar": "هاه؟", "fr": "Hein?", "es": "¿Eh?"},
+            "えっ": {"en": "Huh?!", "ar": "ماذا؟!", "fr": "Hein?!", "es": "¿¡Eh?!"},
+            "あっ": {"en": "Ah!", "ar": "آه!", "fr": "Ah!", "es": "¡Ah!"},
+            "よしよし": {"en": "There, there", "ar": "لا بأس، لا بأس", "fr": "Là, là", "es": "Ya, ya"},
+            "ふふっ": {"en": "Heh", "ar": "ههه", "fr": "Hé hé", "es": "Jeje"},
+            "ふふ": {"en": "Heh", "ar": "ههه", "fr": "Hé hé", "es": "Jeje"},
+            "合格": {"en": "PASS!", "ar": "ناجح!", "fr": "ADMIS!", "es": "¡APROBADO!"},
+            "わあいいね": {"en": "Whoa, nice!", "ar": "واو، رائع!", "fr": "Waouh, super!", "es": "¡Vaya, genial!"},
+            "ごろん": {"en": "*roll*", "ar": "*تقلب*", "fr": "*roule*", "es": "*rueda*"},
+            "もじ": {"en": "*fidget*", "ar": "*توتر*", "fr": "*gêne*", "es": "*nervios*"},
+        }
+        entry = mapping.get(key)
+        return entry[target_lang] if entry else None
 
     def _try_gtx_batch(
         self, cleaned_lines: list[str], target_lang: TargetLanguage
@@ -147,6 +177,10 @@ class ContextTranslator:
             split_lines = [ln.strip() for ln in full_translated.split("\n")]
             results: list[TranslatedLine] = []
             for idx, orig in enumerate(cleaned_lines):
+                short = self._lookup_short_interjection(orig, target_lang)
+                if short is not None:
+                    results.append(TranslatedLine(translated_text=short, literal_note=f"Manga interjection/SFX: {orig}"))
+                    continue
                 raw = split_lines[idx] if idx < len(split_lines) and split_lines[idx] else orig
                 results.append(
                     TranslatedLine(
@@ -167,6 +201,10 @@ class ContextTranslator:
                 for orig in cleaned_lines:
                     if orig in ("…", "...", ""):
                         results.append(TranslatedLine(translated_text="...", literal_note="Pause / silence"))
+                        continue
+                    short = self._lookup_short_interjection(orig, target_lang)
+                    if short is not None:
+                        results.append(TranslatedLine(translated_text=short, literal_note=f"Manga interjection/SFX: {orig}"))
                         continue
                     curated = CURATED_BY_JA.get(orig)
                     if curated is not None:
